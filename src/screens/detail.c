@@ -1230,7 +1230,8 @@ static void ep_make(EpRec *r, int i) {
   r->src[0] = 0;
   const char *th = js_str(v, "thumbnail", NULL);
   r->alt[0] = 0;
-  if (ep_still_for_tvdb(th, js_str(v, "id", ""), js_str(D.meta, "imdb_id", NULL), season, r->epNum, "w780", r->src,
+  if (ep_still_for_tvdb(th, js_str(v, "id", ""), js_str(D.meta, "imdb_id", NULL), season, r->epNum,
+                        (int)js_numstr(v, "imdbSeason", -1), (int)js_numstr(v, "imdbEpisode", -1), "w780", r->src,
                         sizeof r->src))
     snprintf(r->alt, sizeof r->alt, "%s", th);
   else if (th && *th)
