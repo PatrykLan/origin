@@ -19,6 +19,7 @@
 #include "core/i18n.h"
 #include "core/json.h"
 #include "core/audiolang.h"
+#include "core/epstill.h"
 #include "core/best.h"
 #include "core/iptv.h"
 #include "core/tmdb.h"
@@ -1065,6 +1066,7 @@ typedef struct {
   float tagW;
   const char *ov;
   char rel[64], src[512], tag[96], title[300], info[160], ovb[300];
+  char alt[512]; /* the addon's own still when src is TMDB's in its place (ep_still_for_tvdb), for when TMDB has none */
 } EpRec;
 static struct {
   int ok;
@@ -1227,7 +1229,11 @@ static void ep_make(EpRec *r, int i) {
   int season = (int)js_num(v, "season", -1);
   r->src[0] = 0;
   const char *th = js_str(v, "thumbnail", NULL);
-  if (th && *th)
+  r->alt[0] = 0;
+  if (ep_still_for_tvdb(th, js_str(v, "id", ""), js_str(D.meta, "imdb_id", NULL), season, r->epNum, "w780", r->src,
+                        sizeof r->src))
+    snprintf(r->alt, sizeof r->alt, "%s", th);
+  else if (th && *th)
     snprintf(r->src, sizeof r->src, "%s", th);
   else if (sb_is_imdb(ID()) && season >= 0)
     snprintf(r->src, sizeof r->src, "https://episodes.metahub.space/%s/%d/%d/w780.jpg", ID(), season, r->epNum);
@@ -2366,6 +2372,11 @@ static void draw_ep(int i, float x, float y, int ovMax) {
   /* stills cut to the card with their corners once (the plain image program draws them) */
   GLuint t = src[0] ? img_get_shaped(src, (int)TW, (int)TH, 18, 1) : 0;
   int fb = !src[0] || img_shaped_failed(src, (int)TW, (int)TH, 18, 1);
+  if (fb && r->alt[0]) { /* TMDB has no still of this episode: the addon's own */
+    src = r->alt;
+    t = img_get_shaped(src, (int)TW, (int)TH, 18, 1);
+    fb = img_shaped_failed(src, (int)TW, (int)TH, 18, 1);
+  }
   if (ph_hold() && !fb)
     t = 0;
   float tf = t ? gfx_tex_fade(t) : 0, shade = 1;
