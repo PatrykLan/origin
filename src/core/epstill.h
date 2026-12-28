@@ -2,9 +2,9 @@
    them blurred; TMDB's still of the same episode, through metahub (as the detail page already asks for an episode with
    no picture), is 780 wide. The IMDb id is the episode's own ("tt123:2:5"), else the title's with the episode's
    numbers in it: imdbSeason / imdbEpisode when the addon gives them, else its season and episode. An anime opened by a
-   kitsu: / mal: id is one season of the IMDb series, its episodes say season 1, so there the numbers must be the
-   imdb ones: without them the addon's picture stays (a blurred still is better than another episode's). Header only:
-   the detail page (screens/detail.c) and its test (tests/epstill) share it. */
+   kitsu: / mal: / anilist: / anidb: id is one season of the IMDb series, its episodes say season 1, so there the
+   numbers must be the imdb ones: without them the addon's picture stays (a blurred still is better than another
+   episode's). Header only: the detail page (screens/detail.c) and its test (tests/epstill) share it. */
 #ifndef SB_EPSTILL_H
 #define SB_EPSTILL_H
 #include <stdio.h>
@@ -24,7 +24,8 @@ static inline int ep_still_for_tvdb(const char *thumb, const char *vid, const ch
     if (imdbSe >= 0 && imdbEp > 0) {
       se = imdbSe;
       ep = imdbEp;
-    } else if (vid && (!strncmp(vid, "kitsu:", 6) || !strncmp(vid, "mal:", 4)))
+    } else if (vid && (!strncmp(vid, "kitsu:", 6) || !strncmp(vid, "mal:", 4) || !strncmp(vid, "anilist:", 8) ||
+                       !strncmp(vid, "anidb:", 6)))
       return 0;
     else {
       se = season;

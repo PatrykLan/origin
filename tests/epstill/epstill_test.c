@@ -29,6 +29,8 @@ int main(void) {
   still("anime id without them: a season of its own, the addon's picture stays", OLD, "kitsu:13569:1", "tt2560140", 1,
         1, NULL);
   still("mal: id without them", OLD, "mal:16498:1", "tt2560140", 1, 1, NULL);
+  still("anilist: id without them", OLD, "anilist:16498:1", "tt2560140", 1, 1, NULL);
+  still("anidb: id without them", OLD, "anidb:9541:1", "tt2560140", 1, 1, NULL);
   still("other ids: the title's imdb_id with the season and episode", OLD, "tmdb:1429:3:4", "tt2560140", 3, 4,
         "https://episodes.metahub.space/tt2560140/3/4/w780.jpg");
   still2("imdbSeason / imdbEpisode win over season and episode", OLD, "tmdb:1429:3:4", "tt2560140", 3, 4, 2, 9,
