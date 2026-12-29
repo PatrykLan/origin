@@ -4218,6 +4218,7 @@ static void stream_from_saved(Stream *out, const cJSON *s) {
   copy_str(out->hash, sizeof out->hash, js_str(s, "hash", ""));
   out->size = sane_size(js_num(s, "size", 0));
   copy_str(out->usenet, sizeof out->usenet, js_str(s, "usenet", ""));
+  out->picked = js_bool(s, "picked", 0);
 }
 static void stream_to_saved(const Stream *s, cJSON *o) {
   cJSON_AddStringToObject(o, "url", s->url);
@@ -4248,6 +4249,8 @@ static void stream_to_saved(const Stream *s, cJSON *o) {
     cJSON_AddNumberToObject(o, "size", s->size);
   if (s->usenet[0])
     cJSON_AddStringToObject(o, "usenet", s->usenet);
+  if (s->picked)
+    cJSON_AddBoolToObject(o, "picked", 1);
 }
 static unsigned resumeVer;
 unsigned sb_resume_version(void) {

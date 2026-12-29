@@ -5587,6 +5587,7 @@ static void src_choose(int i) {
     alt_choose(&s);
     return;
   }
+  s.picked = 1;
   autoPick = autoFromStart = 0; /* (picked from the tray) */
   play_stream(&s, v, same ? place_now() : 0);
 }
@@ -6421,6 +6422,7 @@ static void choose(TItem *it) {
     int same = P.tray.kind == 2 || !strcmp(P.tray.epvid, P.vid);
     const char *vid = same ? P.vid : P.tray.epvid;
     Stream s = *it->st;
+    s.picked = 1;
     autoPick = autoFromStart = 0; /* (picked from the tray) */
     play_stream(&s, vid, same ? place_now() : 0);
   }
@@ -8261,8 +8263,14 @@ static void choose_prepared(const char *vid, int fromStart) {
 void player_choose_best(const char *type, const char *id, const char *vid) {
   if (!kids_playable(type, id, vid))
     return;
+  Stream r;
   if (sb_live_play(type, id, vid))
     best_pass_clear(); /* a channel picked again is tried again, with Channel + / - too: it often has one source */
+  else if (!strcmp(id, vid) && !kids_active() && sb_resume_stream(id, vid, &r) && r.picked && !best_skipped(&r)) {
+    app_play_auto(&r, type, id, vid, 0); /* a film's source picked by hand: that one again, however little of it was
+                                            watched */
+    return;
+  }
   open_title(type, id, 0);
   choose_prepared(vid, 0);
 }

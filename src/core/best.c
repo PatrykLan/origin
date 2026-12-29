@@ -965,8 +965,8 @@ static int rate(const Stream *s, const TvCaps *c, double mbps, double dur, BestR
       return 0;
   }
   int sd = p2p ? seeds_of(t) : -1;
-  if (p2p && sd >= 0 && sd < 8)
-    return 0; /* a P2P stream needs a healthy swarm: a thin one stalls */
+  if (p2p && sd >= 0 && sd < 8 && !s->picked)
+    return 0; /* a P2P stream needs a healthy swarm: a thin one stalls (one picked by hand is the viewer's choice) */
   const char *rl = best_res_of(t);
   int r = res_n(rl), rr = r ? r : 720;
   char hd[32], au[32], a0[32];
@@ -2380,6 +2380,9 @@ static int was_skipped(const Stream *s) {
     if ((skipped[i] == h || (f && skipped[i] == f)) && app_now() - skippedAt[i] < SKIPPED_SEC)
       return 1;
   return 0;
+}
+int best_skipped(const Stream *s) {
+  return was_skipped(s);
 }
 static struct {
   unsigned tok;
