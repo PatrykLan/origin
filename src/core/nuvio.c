@@ -265,7 +265,7 @@ static void keep_tokens(const cJSON *j) {
     cJSON_AddStringToObject(keep, "email", js_str(u, "email", ""));
     store_set_node("nvUser", keep);
   }
-  store_flush();
+  store_soon(); /* (also in the middle of a film; the refresh token before this one may be good no more) */
 }
 /* The server itself said that the session is over: its answer names the error. The page of a filter, of a hotspot or of
    the server's own front (HTTP 403 and HTML, mostly) is no answer to that question: asked again later. */
@@ -710,7 +710,6 @@ static void on_locks(int st, const cJSON *j, void *ud) {
         }
     }
     store_set_node("nvProfiles", ps);
-    store_flush();
   }
   if (x->cb)
     x->cb(1, NULL, x->ud);
@@ -737,7 +736,6 @@ static void on_avatars(int st, const cJSON *j, void *ud) {
   char t[24];
   snprintf(t, sizeof t, "%.0f", (double)time(NULL));
   store_set("nvAvAt", t);
-  store_flush();
 }
 static int addon_profile(void);
 static void avatars_pull(void) {
@@ -799,7 +797,6 @@ static void on_profiles(int st, const cJSON *j, void *ud) {
   }
   int whose = addon_profile();
   store_set_node("nvProfiles", out);
-  store_flush();
   if (nv_profile_current() && addon_profile() != whose)
     sync_addons_again(); /* "uses the main profile's addons" was changed in Nuvio's app: this profile's list is another
                           */
@@ -813,7 +810,6 @@ static void on_owner(int st, const cJSON *j,
   const char *id = cJSON_IsString(row) ? row->valuestring : js_str(row, "get_sync_owner", NULL);
   if (st == 200 && id && *id) {
     store_set("nvOwner", id);
-    store_flush();
     rpc("sync_pull_profiles", NULL, on_profiles, x);
     return;
   }
@@ -1364,7 +1360,6 @@ static void on_home_cats(int st, const cJSON *j, void *ud) {
       return;
   } else
     store_remove("nvHomeCats");
-  store_flush();
   fprintf(stderr, "[nuvio] Home's catalogue settings: %d entries\n", n);
   sync_home_changed(); /* Home is asked again with the new order, in a pause of the remote */
 }
