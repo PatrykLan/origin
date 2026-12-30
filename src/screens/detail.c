@@ -1067,6 +1067,7 @@ typedef struct {
   const char *ov;
   char rel[64], src[512], tag[96], title[300], info[160], ovb[300];
   char alt[512]; /* the addon's own still when src is TMDB's in its place (ep_still_for_tvdb), for when TMDB has none */
+  int altOnly;    /* TMDB's still failed once (none, a timeout, 5xx): alt from then on, so it is not asked for again */
 } EpRec;
 static struct {
   int ok;
@@ -1230,6 +1231,7 @@ static void ep_make(EpRec *r, int i) {
   r->src[0] = 0;
   const char *th = js_str(v, "thumbnail", NULL);
   r->alt[0] = 0;
+  r->altOnly = 0;
   if (ep_still_for_tvdb(th, js_str(v, "id", ""), js_str(D.meta, "imdb_id", NULL), season, r->epNum,
                         (int)js_numstr(v, "imdbSeason", -1), (int)js_numstr(v, "imdbEpisode", -1), "w780", r->src,
                         sizeof r->src))
@@ -2364,16 +2366,17 @@ static void film_hint(void) {
   gfx_opacity_pop();
 }
 static void draw_ep(int i, float x, float y, int ovMax) {
-  const EpRec *r = ep_rec(i);
+  EpRec *r = (EpRec *)ep_rec(i);
   if (!r)
     return;
   int unrel = r->unrel, w = r->w;
-  const char *src = r->src;
+  const char *src = r->altOnly ? r->alt : r->src;
   float TW = 589, TH = 331;
   /* stills cut to the card with their corners once (the plain image program draws them) */
   GLuint t = src[0] ? img_get_shaped(src, (int)TW, (int)TH, 18, 1) : 0;
   int fb = !src[0] || img_shaped_failed(src, (int)TW, (int)TH, 18, 1);
-  if (fb && r->alt[0]) { /* TMDB has no still of this episode: the addon's own */
+  if (fb && !r->altOnly && r->alt[0]) { /* TMDB has no still of this episode: the addon's own, for good */
+    r->altOnly = 1;
     src = r->alt;
     t = img_get_shaped(src, (int)TW, (int)TH, 18, 1);
     fb = img_shaped_failed(src, (int)TW, (int)TH, 18, 1);
