@@ -1045,6 +1045,7 @@ typedef struct {
   void (*cb)(int, void *);
   void *ud;
   int n, left, gen, whose, fetched[ADDONS_MAX];
+  int heard; /* Nuvio answered, if only with an empty list */
   char *urls[ADDONS_MAX], names[ADDONS_MAX][96];
   cJSON *man[ADDONS_MAX];
 } AddReq;
@@ -1258,10 +1259,11 @@ static void on_addons_rpc(int st, const cJSON *j, void *ud) {
   if (st == 200 && cJSON_IsArray(j))
     addons_from_rows(r, j);
   else
-    add_end(r, 0);
+    add_end(r, r->heard ? 0 : -1);
 }
 static void on_addons_tv(int st, const cJSON *j, void *ud) {
   AddReq *r = ud;
+  r->heard |= st == 200 && cJSON_IsArray(j);
   if (st == 200 && cJSON_IsArray(j) && cJSON_GetArraySize(j)) {
     addons_from_rows(r, j);
     return;
@@ -1272,6 +1274,7 @@ static void on_addons_tv(int st, const cJSON *j, void *ud) {
 }
 static void on_addons(int st, const cJSON *j, void *ud) {
   AddReq *r = ud;
+  r->heard = st == 200 && cJSON_IsArray(j);
   if (st == 200 && cJSON_IsArray(j) && cJSON_GetArraySize(j)) {
     addons_from_rows(r, j);
     return;
@@ -1371,7 +1374,7 @@ static void on_home_cats(int st, const cJSON *j, void *ud) {
 void nv_sync_addons(void (*cb)(int, void *), void *ud) {
   if (!nv_signed_in() || !nv_profile_current() || !store_get("nvOwner", NULL)) {
     if (cb)
-      cb(0, ud);
+      cb(-1, ud);
     return;
   }
   if (!tmdb_builtin())

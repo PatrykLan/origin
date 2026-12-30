@@ -2577,8 +2577,12 @@ void settings_addons_changed(void) {
 }
 static void on_sync_addons(int changed, void *ud) {
   (void)ud;
-  toast(T(changed ? "Addons updated" : "Addons up to date"), 2000, NULL);
-  if (changed)
+  toast(T(changed > 0       ? "Addons updated"
+          : !changed        ? "Addons up to date"
+          : acct_is_nuvio() ? "Couldn\xe2\x80\x99t reach Nuvio"
+                            : "Couldn\xe2\x80\x99t reach Stremio"),
+        changed < 0 ? 3000 : 2000, NULL);
+  if (changed > 0)
     board_addons_changed();
   addon_rows_again();
   S.dirty = 1;
