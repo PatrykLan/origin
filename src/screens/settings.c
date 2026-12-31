@@ -5,6 +5,7 @@
 #include "core/colrows.h"
 #include "core/colstore.h"
 #include "core/partyapp.h"
+#include "core/typed.h"
 #include "core/a11y.h"
 #include "core/seekpreview.h"
 #include "core/services.h"
@@ -172,6 +173,7 @@ typedef struct {
   int kind; /* KB_* (platform/plat.h): the system keyboard's keys */
   int reopenOnEmpty;
   int (*apply)(const char *draft);
+  int digits; /* numbers: any keyboard's digits are taken */
 } TextField;
 static struct {
   const TextField *field;
@@ -1180,11 +1182,8 @@ static int recs_opts(void) {
   return n;
 }
 static void recs_rows_again(void);
-/* Live TV playlists (core/iptv_lists.c): a row for each (OK removes it), and the rows that add one or fetch them again.
-   An address typed here needs a keyboard with a slash: a TV's drawn keys have none, so it comes from the phone there */
-static int iptv_can_type(void) {
-  return osk_system() || plat_text_input();
-}
+/* Live TV playlists (core/iptv_lists.c): a row for each (OK removes it), and the rows that add one or fetch them again
+ */
 static void iptv_status(const IptvInfo *in, char *out, size_t cap) {
   const char *st = in->refreshing                 ? T("Updating\xe2\x80\xa6")
                    : in->state == IPTV_NO_ANSWER  ? T("Could not reach it")
@@ -1229,8 +1228,7 @@ static int iptv_opts(Setting *s) {
     }
   }
   if (np < IPTV_MAX_LISTS) {
-    if (iptv_can_type())
-      set_act(&s[n++], "__iptvAdd", "Add a playlist link", "An M3U link, typed here");
+    set_act(&s[n++], "__iptvAdd", "Add a playlist link", "An M3U link, typed here");
     if (form_touch()) /* (the same page, opened on the phone itself) */
       set_act(&s[n++], "__iptvPhone", "Live TV playlists",
               "Open the page and paste your M3U link, or type your Xtream login");
@@ -3681,11 +3679,11 @@ static int tv_pin_apply(const char *value) {
 }
 static const TextField tvSearchField = { "Search by channel or number", "", "Search", KB_SEARCH, 0, tv_search };
 static const TextField tvFolderField = { "Custom category", "Clear to remove", "Save", KB_NAME, 0, tv_folder };
-static const TextField tvNumberField = { "Channel number", "Clear to remove", "Save", KB_TEXT, 0, tv_number };
+static const TextField tvNumberField = { "Channel number", "Clear to remove", "Save", KB_TEXT, 0, tv_number, 1 };
 static const TextField tvGuideField = { "XMLTV link", "Clear to remove", "Save", KB_TEXT, 0, tv_guide };
-static const TextField tvPinField = { "Playlist PIN (4–8 digits)", "", "OK", KB_SECRET, 0, tv_pin_apply };
+static const TextField tvPinField = { "Playlist PIN (4–8 digits)", "", "OK", KB_SECRET, 0, tv_pin_apply, 1 };
 static const TextField *editorNext;
-static const TextField tvConfirmField = { "Confirm playlist PIN", "", "OK", KB_SECRET, 0, tv_pin_apply };
+static const TextField tvConfirmField = { "Confirm playlist PIN", "", "OK", KB_SECRET, 0, tv_pin_apply, 1 };
 static int tv_pin_new(const char *value) {
   if (strlen(value) < 4 || strlen(value) > 8 || strspn(value, "0123456789") != strlen(value)) {
     toast(T("Playlist PIN (4–8 digits)"), 2000, NULL);
@@ -3695,7 +3693,7 @@ static int tv_pin_new(const char *value) {
   editorNext = &tvConfirmField;
   return 1;
 }
-static const TextField tvNewPinField = { "Playlist PIN (4–8 digits)", "", "Next", KB_SECRET, 0, tv_pin_new };
+static const TextField tvNewPinField = { "Playlist PIN (4–8 digits)", "", "Next", KB_SECRET, 0, tv_pin_new, 1 };
 static void tv_pin_open(const char *id, int action) {
   snprintf(tvPinList, sizeof tvPinList, "%.8s", id);
   tvPinAction = action;
@@ -3942,8 +3940,9 @@ static int apply_usenet(const char *draft) {
 }
 static const TextField languageField = { searchLanguages, "Language name or code", "Search", KB_SEARCH, 1,
                                          apply_language_query };
-static const TextField serverField = { "Server IP (clear for local)", "192.168.1.10:11470", "Save", KB_TEXT, 0,
-                                       apply_server };
+static const TextField serverField = {
+  "Server IP (clear for local)", "192.168.1.10:11470", "Save", KB_TEXT, 0, apply_server, 1
+};
 static const TextField avoidField = { "Words to avoid", "x265, HDTV, 10bit", "Save", KB_TEXT, 0, apply_avoid };
 /* (the address's form as the hint, never a real one) */
 static const TextField usenetField = {
@@ -4004,7 +4003,7 @@ static int apply_xt_user(const char *draft) {
   editorNext = &xtPassField;
   return 1;
 }
-static const TextField xtUserField = { "Username", "", "Next", KB_NAME, 0, apply_xt_user };
+static const TextField xtUserField = { "Username", "", "Next", KB_TEXT, 0, apply_xt_user };
 static int apply_xt_server(const char *draft) {
   char probe[IPTV_URL_MAX + 1];
   if (!iptv_xtream_url(draft, "u", "p", probe, sizeof probe)) {
@@ -4059,6 +4058,10 @@ static void editor_open(const TextField *field, const char *value) {
 
 static void editor_close(int apply) {
   editorNext = NULL;
+  if (apply && editor.field->kind != KB_SECRET)
+    typed_tidy(editor.draft);
+  if (apply && editor.field->digits)
+    typed_digits(editor.draft);
   if (apply && !editor.field->apply(editor.draft)) {
     if (osk_system() && !SDL_IsTextInputActive())
       osk_system_open(editor.draft, editor.field->kind);
