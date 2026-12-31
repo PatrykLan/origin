@@ -26,6 +26,7 @@ void subs_free(Cue *c, int n);
 int subs_lang_count(void);
 const char *subs_lang_option(int i, const char **name); /* index below count, borrowed code and name */
 const char *subs_lang_canon(const char *code, char *out, size_t cap);
+const char *subs_track_lang(const char *lang, const char *name); /* its code, or what its name says; "" none */
 const char *subs_lang_fallback(const char *wanted);
 int subs_lang_match(const char *a, const char *b);
 int subs_lang_none(const char *code); /* "", "und", "mis", "zxx" */
