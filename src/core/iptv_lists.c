@@ -21,7 +21,7 @@
 #include <time.h>
 
 #define REFRESH_S (12 * 3600) /* a playlist is fetched again after this long */
-#define RETRY_S (30 * 60) /* and after this long when the fetch failed */
+#define RETRY_S (30 * 60) /* and when the fetch failed: after 1 minute, then 2, 4 ... and this long at most */
 #define FETCH_MS 90000 /* big Xtream lists are slow to make */
 #define MAX_WAITS 48
 #define LIST_FILE_LIMIT (4u << 20) /* includes saved positions for up to three large playlists */
@@ -33,7 +33,7 @@ typedef struct {
   int n; /* the channels it had then */
   IptvList data;
   cJSON *order, *prefs, **byChannel;
-  int unlocked, misses, guideError;
+  int unlocked, misses, guideError, fails; /* fails: fetches in a row that gave no playlist */
   double retry;
   IptvGuide *guide;
   time_t guideDue;
@@ -47,6 +47,11 @@ static int nlists, inited;
 static unsigned gen, metaRev = 1, positionRev, clockGen;
 unsigned iptv_position_revision(void) {
   return positionRev;
+}
+
+static void fetch_failed(PL *L) { /* (no network yet, a panel that restarts: not half an hour without channels) */
+  L->nextTry = time(NULL) + (L->fails < 5 ? 60 << L->fails : RETRY_S);
+  L->fails++;
 }
 
 /* a row (or a page of it) waiting for a playlist that is being fetched */
@@ -896,6 +901,7 @@ static void on_fetch(int status, const unsigned char *body, size_t len, void *ud
       L->at = now;
       L->n = n;
       L->nextTry = now + REFRESH_S;
+      L->fails = 0;
       L->state = IPTV_OK;
       metaRev++; /* (the addresses may have changed) */
       if (changed) {
@@ -913,7 +919,7 @@ static void on_fetch(int status, const unsigned char *body, size_t len, void *ud
     st = n < 0 ? IPTV_NO_ANSWER : IPTV_NOT_A_LIST;
   }
   L->state = st;
-  L->nextTry = now + RETRY_S;
+  fetch_failed(L);
   fprintf(stderr, "[iptv] a playlist could not be read (%s%s)\n", status == 200 ? "not a playlist" : "no answer",
           L->loaded ? ", the kept copy stays" : "");
   flush_waits(L);
@@ -938,7 +944,7 @@ static void start_fetch(PL *L) {
     free(id);
     L->busy = 0;
     L->state = IPTV_NO_ANSWER;
-    L->nextTry = time(NULL) + RETRY_S;
+    fetch_failed(L);
     flush_waits(L);
   }
 }
