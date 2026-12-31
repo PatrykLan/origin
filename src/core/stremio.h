@@ -27,7 +27,8 @@ typedef struct {
 typedef struct {
   Item *items;
   int n;
-  int total; /* total: the metas in the answer (a page may hold more than kept); -1: the source did not answer */
+  int total; /* total: the metas in the answer (it may hold more than kept: total > n, also from the copy on disk); -1:
+                the source did not answer */
 } ItemList;
 
 /* url: the first page as asked (also the cache's name); path: the address before the extra part, extra: what the
@@ -154,6 +155,11 @@ unsigned sb_search_catalog(const char *url, const char *type, int n, int bg,
 /* the next page of a catalog that pages: everything from item `skip` on (never cached). list NULL: the request failed
    (it can be asked again); list->n 0: the end. more: the answer's hasMore (1 / 0), -1 when it did not say */
 void sb_catalog_page(const CatalogDef *def, int skip, void (*cb)(ItemList *list, int more, void *ud), void *ud);
+/* a page an addon sends in one piece can hold thousands (a provider's live channels): SB_PAGE_ITEMS of it from its
+   from-th on; list->total is how many the page has. A catalogue without "skip" is that one page (skip 0) */
+#define SB_PAGE_ITEMS 1000
+void sb_catalog_part(const CatalogDef *def, int skip, int from, void (*cb)(ItemList *list, int more, void *ud),
+                     void *ud);
 /* every installed catalog that searches (its other properties optional), asked for q; 0 when none (Cinemeta's then) */
 int sb_source_def(const char *addonId, const char *base, const char *type, const char *catalog, const char *genre,
                   const char *title, CatalogDef *d);

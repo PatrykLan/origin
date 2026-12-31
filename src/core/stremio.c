@@ -1385,7 +1385,12 @@ int sb_source_def(const char *addonId, const char *baseUrl, const char *type, co
     addon_extra_add(ex, sizeof ex, "genre", genre);
   if (cat) {
     const char *nm = js_str(cat, "name", "");
-    cat_title(*nm ? nm : title, js_str(cat, "type", type), t2, sizeof t2);
+    char t3[300];
+    cat_title(*nm ? nm : title, js_str(cat, "type", type), t3, sizeof t3);
+    size_t k = strlen(t3);
+    if (*genre && k + 1 < sizeof t3) /* (a tile can have several genres of one catalogue) */
+      snprintf(t3 + k, sizeof t3 - k, " · %s", genre);
+    copy_str(t2, sizeof t2, t3);
     title = t2;
   }
   cat_def(d, ad, cat ? js_str(cat, "type", type) : type, cat ? js_str(cat, "id", catalog) : catalog, ex,
@@ -1548,12 +1553,13 @@ void itemlist_clear(ItemList *l) {
     l->n = 0;
   }
 } /* a list that lives in its owner */
-static ItemList *list_from_metas(const cJSON *metas, const char *type, int max) {
+static ItemList *list_from_part(const cJSON *metas, const char *type, int from, int max) {
   ItemList *l = calloc(1, sizeof *l);
   if (!l)
     return NULL;
   int n = cJSON_GetArraySize(metas);
   l->total = n;
+  n = n > from ? n - from : 0;
   if (n > max)
     n = max;
   l->items = calloc(n ? n : 1, sizeof(Item));
@@ -1561,6 +1567,10 @@ static ItemList *list_from_metas(const cJSON *metas, const char *type, int max) 
     n = 0; /* no memory for the cards: an empty list, never a crash */
   const cJSON *m;
   cJSON_ArrayForEach(m, metas) {
+    if (from > 0) {
+      from--;
+      continue;
+    }
     if (l->n >= n)
       break;
     sb_fill_item(&l->items[l->n], m, type);
@@ -1569,13 +1579,35 @@ static ItemList *list_from_metas(const cJSON *metas, const char *type, int max) 
   }
   return l;
 }
+static ItemList *list_from_metas(const cJSON *metas, const char *type, int max) {
+  return list_from_part(metas, type, 0, max);
+}
 typedef struct {
   char url[ADDON_URL_MAX + 256], type[16], key[ADDON_URL_MAX + 270];
-  int n, nocache, noAnime;
+  int n, nocache, noAnime, brief; /* brief: the kept copy holds far fewer than are wanted now */
   void (*cb)(ItemList *, int, void *);
   void *ud;
   char *cachedJson;
 } CatReq;
+/* A catalogue that had titles now answers with none. Many addons do so for a moment when their own source fails, so it
+   is believed the second time, ten minutes later or more; until then the kept copy stays. n: the titles it has now */
+static int cat_emptied(const char *url, int n) {
+  char k[ADDON_URL_MAX + 270], cp[1200];
+  size_t len;
+  snprintf(k, sizeof k, "cae:%s", url);
+  unsigned char *t = cache_read(k, 0, &len);
+  int marked = t && *t == '1';
+  free(t);
+  if (n) {
+    if (marked)
+      cache_write(k, (const unsigned char *)"0", 1);
+    return 0;
+  }
+  if (marked)
+    return !cache_file(k, 600, cp, sizeof cp);
+  cache_write(k, (const unsigned char *)"1", 1);
+  return 0;
+}
 static void exclude_anime(ItemList *l) {
   int n = 0;
   for (int i = 0; i < l->n; i++)
@@ -1589,8 +1621,11 @@ static void cat_answer(const CatReq *r, ItemList *l, int cached) {
       r->cb(NULL, 0, r->ud);
     return;
   }
-  if (r->noAnime)
+  if (r->noAnime) {
+    int n = l->n;
     exclude_anime(l);
+    l->total -= n - l->n; /* (more than n: the answer had titles this list has no room for) */
+  }
   r->cb(l, cached, r->ud);
 }
 static int says_one(const char *s, const char *const *w, int n) { /* w lower-case; whole words */
@@ -1683,6 +1718,8 @@ static void on_catalog(int st, const unsigned char *b, size_t len, void *ud) {
       cJSON_AddStringToObject(o, "logo", it->logo);
       cJSON_AddStringToObject(o, "description", it->description);
       cJSON_AddStringToObject(o, "metaLine", it->metaLine);
+      if (!i && l->total > l->n) /* (how many there were) */
+        cJSON_AddNumberToObject(o, "of", l->total);
       if (it->anime)
         cJSON_AddBoolToObject(o, "anime", 1);
       if (it->video || it->crop)
@@ -1692,7 +1729,8 @@ static void on_catalog(int st, const unsigned char *b, size_t len, void *ud) {
     char *txt = cJSON_PrintUnformatted(slim);
     cJSON_Delete(slim);
     int same = r->cachedJson && !strcmp(r->cachedJson, txt);
-    int fresh = r->cachedJson && cat_fresh(r->key, r->url);
+    int fresh = r->cachedJson && !r->brief && cat_fresh(r->key, r->url);
+    cat_emptied(r->url, l->n);
     if (!fresh && !lost)
       cache_write(r->key, (unsigned char *)txt, strlen(txt));
     {
@@ -1723,7 +1761,9 @@ static void on_catalog(int st, const unsigned char *b, size_t len, void *ud) {
               : fresh ? "fresh copy shown"
                       : "new");
     free(txt);
-  } else if (!r->cachedJson) {
+  } else if (!r->cachedJson || (metas && cat_emptied(r->url, 0))) {
+    if (r->cachedJson)
+      cache_write(r->key, (const unsigned char *)"[]", 2);
     ItemList *l = calloc(1, sizeof *l);
     if (l && !(l->items = calloc(1, sizeof(Item)))) {
       free(l);
@@ -1808,6 +1848,10 @@ static void catalog_url(const char *url, const char *type, int n, int noAnime, v
         itemlist_free(kept);
         free(t);
       } else if (kept) {
+        int of = (int)js_num(cJSON_GetArrayItem(c, 0), "of", 0), has = cJSON_GetArraySize(c);
+        if (of > kept->total)
+          kept->total = of;
+        r->brief = of > has && has * 2 < n;
         r->cachedJson = (char *)t;
         cat_answer(r, kept, 1);
       } else /* no memory for the kept copy: the request goes out as if there were none */
@@ -1817,7 +1861,7 @@ static void catalog_url(const char *url, const char *type, int n, int noAnime, v
     cJSON_Delete(c);
   }
   /* a fresh copy is the answer: no request (on_catalog would neither show nor keep a newer one) */
-  if (r->cachedJson && cat_fresh(r->key, url)) {
+  if (r->cachedJson && !r->brief && cat_fresh(r->key, url)) {
     free(r->cachedJson);
     free(r);
     return;
@@ -1850,7 +1894,8 @@ unsigned sb_search_catalog(const char *url, const char *type, int n, int bg, voi
   r->nocache = 1;
   r->cb = cb;
   r->ud = ud;
-  int ms = vid_type(type) ? 25000 : 10000; /* (a video addon looks each search up on the site: 3-15 s) */
+  /* a video addon looks each search up on the site: 3-15 s; a whole catalogue (See All) has the time its row has */
+  int ms = vid_type(type) || n >= 1000 ? 25000 : 10000;
   return bg ? net_get_bg(url, ms, on_catalog, r) : net_get_timeout(url, ms, on_catalog, r);
 }
 void sb_catalog(const CatalogDef *d, void (*cb)(ItemList *, int, void *), void *ud) {
@@ -1859,7 +1904,7 @@ void sb_catalog(const CatalogDef *d, void (*cb)(ItemList *, int, void *), void *
 /* a further page: the extra the catalog is shown with, and skip */
 typedef struct {
   char type[16];
-  int noAnime;
+  int noAnime, from;
   void (*cb)(ItemList *, int, void *);
   void *ud;
 } PageReq;
@@ -1873,7 +1918,7 @@ static void on_page(int st, const unsigned char *b, size_t len, void *ud) {
   if (st == 200 && !j)
     fprintf(stderr, "[addon] a catalog page that is not JSON\n");
   /* (a login page of the network, a page cut short: no answer, and asked again; never the end of the list) */
-  ItemList *l = j || st == 404 ? list_from_metas(metas, r->type, 200) : NULL;
+  ItemList *l = j || st == 404 ? list_from_part(metas, r->type, r->from, SB_PAGE_ITEMS) : NULL;
   if (l && r->noAnime)
     exclude_anime(l);
   r->cb(l, more, r->ud);
@@ -1881,6 +1926,9 @@ static void on_page(int st, const unsigned char *b, size_t len, void *ud) {
   free(r);
 }
 void sb_catalog_page(const CatalogDef *d, int skip, void (*cb)(ItemList *, int, void *), void *ud) {
+  sb_catalog_part(d, skip, 0, cb, ud);
+}
+void sb_catalog_part(const CatalogDef *d, int skip, int from, void (*cb)(ItemList *, int, void *), void *ud) {
   if (iptv_is_def(d->path)) {
     iptv_catalog(d->path, skip, 100, 0, cb, ud);
     return;
@@ -1890,7 +1938,10 @@ void sb_catalog_page(const CatalogDef *d, int skip, void (*cb)(ItemList *, int, 
   snprintf(sk, sizeof sk, "%d", skip);
   addon_extra_add(ex, sizeof ex, "skip", sk);
   snprintf(t, sizeof t, "/%s.json", ex);
-  addon_join(url, sizeof url, d->path, t);
+  if (skip || d->skip)
+    addon_join(url, sizeof url, d->path, t);
+  else
+    copy_str(url, sizeof url, d->url);
   if (services_is(url)) {
     service_rows(url, d->type, d->noAnime, 1, cb, ud);
     return;
@@ -1902,6 +1953,7 @@ void sb_catalog_page(const CatalogDef *d, int skip, void (*cb)(ItemList *, int, 
   }
   copy_str(r->type, sizeof r->type, d->type);
   r->noAnime = d->noAnime;
+  r->from = from;
   r->cb = cb;
   r->ud = ud;
   net_get(url, on_page, r);
