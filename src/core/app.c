@@ -3190,6 +3190,16 @@ int app_away_take_input_leave(void) {
   return SDL_AtomicCAS(&awayInputLeave, 1, 0);
 }
 
+/* A desktop window minimised or hidden plays on, so the film still needs its ticks: the next episode, a live channel
+   connected again, a Watch Together room followed. On a phone or a TV the app stays quiet in the back. */
+int app_away_ticks(void) {
+#if SB_WINDOWED
+  return app_away() && (player_open() || partyapp_active());
+#else
+  return 0;
+#endif
+}
+
 int app_away_sound(void) {
   return awaySound && app_away();
 }
@@ -3242,7 +3252,7 @@ void app_away_tick(void) {
                             : "not playing");
   }
   if (app_away()) {
-    if (awaySound) {
+    if (awaySound && !app_away_ticks()) {
       NOW = SDL_GetTicks() / 1000.0; /* (app_tick does not run while away: the saves every 10 s are timed by this) */
       player_away_save(0);
 #if SB_PIP
@@ -3320,7 +3330,8 @@ static void tick_regular_input_and_page(float dt) {
   timer_tick(&xin, dt);
   timer_tick(&xmvT, dt);
   timer_tick(&xoutT, dt);
-  saver_tick(dt);
+  if (!app_away())
+    saver_tick(dt);
   accent_tick(dt);
   tint_tick();
   static int saveTold; /* a full disk: said once for each time it starts, and not over a film */
