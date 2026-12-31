@@ -19,6 +19,9 @@
 #include <SDL2/SDL.h>
 #include <TargetConditionals.h>
 #if TARGET_OS_OSX
+#include "platform/fields.h"
+#endif
+#if TARGET_OS_OSX
 #include <CoreAudio/CoreAudio.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #endif
@@ -119,6 +122,9 @@ static struct {
   int on;
 } V = { 100, 100, 100, 0, 0, 0 };
 static int awake;
+#if TARGET_OS_OSX
+static char fieldsAt[1300]; /* the shader that mends interlaced pictures; empty: none could be written */
+#endif
 static int pauseWanted;
 static double rateWanted = 1, audioDelay; /* audioDelay: seconds */
 
@@ -143,7 +149,8 @@ enum {
   P_DW,
   P_DH,
   P_SEEKABLE,
-  P_AID
+  P_AID,
+  P_FIELDS
 };
 enum { R_LOAD = 1, R_OTHER };
 
@@ -299,6 +306,10 @@ static void *loader(void *a) {
   char cache[1200];
   snprintf(cache, sizeof cache, "%s/mpv-shaders", plat_data_dir());
   mkdir(cache, 0755);
+#if TARGET_OS_OSX
+  if (!fields_file(cache, fieldsAt, sizeof fieldsAt))
+    fieldsAt[0] = 0;
+#endif
   /* nothing of mpv's own: no config files, scripts, keys, on-screen controls or window (the app does all that) */
   opt(h, "config", "no");
   opt(h, "terminal", "no"); /* (this libmpv has no scripts, youtube-dl or on-screen controller to turn off) */
@@ -439,6 +450,9 @@ static int ready(void) {
               { P_TRACKS, "track-list", MPV_FORMAT_NODE },
               { P_HWDEC, "hwdec-current", MPV_FORMAT_STRING },
               { P_DROP, "frame-drop-count", MPV_FORMAT_INT64 },
+#if TARGET_OS_OSX
+              { P_FIELDS, "video-frame-info/interlaced", MPV_FORMAT_FLAG },
+#endif
 #if SB_PIP
               { P_DW, "video-params/dw", MPV_FORMAT_INT64 },
               { P_DH, "video-params/dh", MPV_FORMAT_INT64 },
@@ -471,6 +485,19 @@ static void set_dbl(const char *k, double v) {
   if (H)
     M.set_property_async(H, R_OTHER, k, MPV_FORMAT_DOUBLE, &v);
 }
+#if TARGET_OS_OSX
+/* on from the first interlaced picture until the next video (a channel mixes them with whole ones) */
+static void mend_fields(int on) {
+  static int is;
+  if (on == is || !fieldsAt[0] || !H)
+    return;
+  is = on;
+  const char *a[] = { "change-list", "glsl-shaders", on ? "append" : "clr", on ? fieldsAt : "", NULL };
+  cmd(R_OTHER, a);
+  if (on)
+    fprintf(stderr, "[video] interlaced: its lines are mended\n");
+}
+#endif
 static void reset_state(void) {
   memset(&S, 0, sizeof S);
   S.reported = S.from = -1;
@@ -588,6 +615,9 @@ static void start_load(const char *u, double at) {
     return;
   }
   pending = 0;
+#if TARGET_OS_OSX
+  mend_fields(0);
+#endif
 #if SB_APPLE_MEM_WARNING
   if (resting) { /* (another film from afar while the app is in the back) */
     resting = 0;
@@ -1304,6 +1334,12 @@ static void on_prop(mpv_event_property *p, int id) {
     }
     break;
   }
+#if TARGET_OS_OSX
+  case P_FIELDS:
+    if (f)
+      mend_fields(1);
+    break;
+#endif
   case P_HWDEC:
     if (s[0] && strcmp(s, S.hwdec)) {
       snprintf(S.hwdec, sizeof S.hwdec, "%s", s);
