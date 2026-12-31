@@ -28,6 +28,8 @@ const char *subs_lang_option(int i, const char **name); /* index below count, bo
 const char *subs_lang_canon(const char *code, char *out, size_t cap);
 const char *subs_track_lang(const char *lang, const char *name); /* its code, or what its name says; "" none */
 const char *subs_lang_fallback(const char *wanted);
+const char *subs_lang_after(const char *wanted, const char *last);
+int subs_lang_reads(const char *mine, const char *lang);
 int subs_lang_match(const char *a, const char *b);
 int subs_lang_none(const char *code); /* "", "und", "mis", "zxx" */
 const char *subs_lang_iso2(const char *code); /* the two-letter code (es, uk, pt for pob); NULL when it has none */
