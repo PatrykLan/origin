@@ -13581,7 +13581,8 @@ static void route_picker_tick(void) {
   static int said; /* (once until the app is closed: whoever picks a speaker knows) */
   if (plat_route_sound_only() && P.open && !P.closing && !said) {
     said = 1;
-    toast(T("AirPlay sends only the sound. For the picture on a TV, use Screen Mirroring in Control Center"), 7000, NULL);
+    toast(T("AirPlay sends only the sound. For the picture on a TV, use Screen Mirroring in Control Center"), 7000,
+          NULL);
   }
 }
 #endif
