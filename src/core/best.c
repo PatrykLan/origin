@@ -157,18 +157,38 @@ static const char *size_named(const char *s) {
         isalpha((unsigned char)p[1 + h]))
       continue;
     int w = atoi(b), v = atoi(p + 1), n = w > v ? w : v;
-    return n >= 3200 ? "4K" : n >= 2400 ? "1440p" : n >= 1700 ? "1080p" : n >= 1200 ? "720p" : "SD";
+    return n >= 6000 ? "8K" : n >= 3200 ? "4K" : n >= 2400 ? "1440p" : n >= 1700 ? "1080p" : n >= 1200 ? "720p" : "SD";
   }
   return "";
+}
+/* 8K as the picture's own size (s in lower case): the word, but not where 4K is named before it ("4K UHD (8K scan)",
+   "4K remastered from 8K"), nor for a scan alone, nor the end of a number ("1.8K") */
+static int named_8k(const char *s) {
+  for (const char *p = strstr(s, "8k"); p; p = strstr(p + 1, "8k")) {
+    if ((p > s && isalnum((unsigned char)p[-1])) || isalnum((unsigned char)p[2]))
+      continue;
+    if (p > s + 1 && p[-1] == '.' && isdigit((unsigned char)p[-2]) &&
+        (p == s + 2 || (p[-3] != '.' && !isalnum((unsigned char)p[-3]))))
+      continue; /* (not "2022.8K" or "S01E02.8K") */
+    const char *n = p + 2 + strspn(p + 2, " ._-");
+    if (!strncmp(n, "scan", 4) || !strncmp(n, "master", 6) || !strncmp(n, "source", 6))
+      continue;
+    char before[2048];
+    snprintf(before, sizeof before, "%.*s", (int)(p - s), s);
+    blank(before, "._-");
+    return !has_word(before, "4k") && !has_word(before, "uhd from") && !has_word(before, "remastered from");
+  }
+  return 0;
 }
 const char *best_res_of(const char *label) {
   char s[2048];
   lower(label, s, sizeof s);
   /* the number first: in "1080p UHD BluRay" and "4K Remastered 1080p" the words tell of the disc or the scan */
-  static const char *const N[][2] = { { "2160p", "4K" },    { "1440p", "1440p" }, { "1080p", "1080p" },
-                                      { "1080i", "1080p" }, { "720p", "720p" },   { "576p", "SD" },
-                                      { "576i", "SD" },     { "540p", "SD" },     { "480p", "SD" },
-                                      { "480i", "SD" },     { "360p", "SD" },     { "240p", "SD" } };
+  static const char *const N[][2] = { { "2160p", "4K" },    { "4320p", "8K" },    { "1440p", "1440p" },
+                                      { "1080p", "1080p" }, { "1080i", "1080p" }, { "720p", "720p" },
+                                      { "576p", "SD" },     { "576i", "SD" },     { "540p", "SD" },
+                                      { "480p", "SD" },     { "480i", "SD" },     { "360p", "SD" },
+                                      { "240p", "SD" } };
   char u[2048];
   snprintf(u, sizeof u, "%s", s);
   blank(u, "._-");
@@ -180,6 +200,8 @@ const char *best_res_of(const char *label) {
   const char *size = size_named(s);
   if (*size)
     return size;
+  if (named_8k(s))
+    return "8K"; /* ("8K UHD": before the word both sizes share) */
   if (has_word(s, "4k") || has_word(s, "uhd"))
     return "4K";
   if (has_word(s, "2k") || has_word(s, "qhd"))
@@ -426,7 +448,8 @@ static int seeds_of(const char *t) {
   return marked_num(t, "\xf0\x9f\x91\xa5"); /* 👥 last: beside another mark it counts the peers */
 }
 static int res_n(const char *r) {
-  return !strcmp(r, "4K")      ? 2160
+  return !strcmp(r, "8K")      ? 4320 /* over every ceiling: listed, never the best pick */
+         : !strcmp(r, "4K")    ? 2160
          : !strcmp(r, "1440p") ? 1440
          : !strcmp(r, "1080p") ? 1080
          : !strcmp(r, "720p")  ? 720

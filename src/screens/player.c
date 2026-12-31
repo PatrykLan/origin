@@ -168,6 +168,8 @@ static int has_word(const char *s, const char *w) {
 static const char *res_of_video(int w, int h) {
   if (!w || !h)
     return "";
+  if (w >= 6000 || h >= 3400)
+    return "8K";
   if (w >= 3200 || h >= 1800)
     return "4K";
   if (w >= 2400 || h >= 1300)
@@ -1185,7 +1187,11 @@ static const char *fail_reason(void) {
     if (tv_code(tv, 200, 200) || tv_code(tv, 203, 203) || video_audio_unsupported())
       return T(form_touch() ? "This device can’t play this video’s sound (DTS or TrueHD)"
                             : "This TV can’t play this video’s sound (DTS or TrueHD)");
-  if (tv_code(tv, 201, 201) || tv_code(tv, 203, 203) || strstr(tv, "Codec"))
+  int refused = tv_code(tv, 201, 201) || tv_code(tv, 203, 203) || strstr(tv, "Codec"); /* (the picture's format) */
+  if (refused && !strcmp(res, "8K")) /* (only then: whether the panel is an 8K one is not known) */
+    return FORM_SAYS(T("This TV can’t play 8K video"), T("This device can’t play 8K video"),
+                     T("This device can’t play 8K video"));
+  if (refused)
     return FORM_SAYS(T("The video format isn’t supported by this TV"),
                      T("The video format isn’t supported by this computer"),
                      T("The video format isn’t supported by this device"));
