@@ -5414,6 +5414,21 @@ static void ph_back(int a, int b) {
   (void)b;
   app_back();
 }
+/* a name on a phone's page takes up to `max` lines before it is cut; drawn in the middle of h (0: from y down) */
+#define PH_LB_LINE 19.0f
+static int ph_name_lines(const char *t, float w, int max, int px, int weight) {
+  int n = text_width(t, px, weight, 0) <= w ? 1 : text_wrap_count(t, w, max, px, weight, 0);
+  return n > 1 ? n : 1;
+}
+static void ph_name(const char *t, float x, float y, float w, float h, int max, int px, int weight, uint32_t col) {
+  int n = ph_name_lines(t, w, max, px, weight);
+  if (h > 0)
+    y += (h - (n - 1) * PH_LB_LINE - text_line_height(px)) / 2;
+  if (n == 1)
+    text_draw(t, x, y, px, weight, col, 0, w, ALIGN_LEFT);
+  else
+    text_draw_wrapped(t, x, y, w, max, px, weight, col, 0, ALIGN_LEFT, PH_LB_LINE);
+}
 static void ph_head(const char *t, int back) {
   float top = phone_content_top();
   gfx_rect(0, 0, SB_W, top + PH_TOPBAR, PAGE);
@@ -5426,6 +5441,10 @@ static void ph_head(const char *t, int back) {
     ph_icon_dir("ph_back", PH_M + 6, top + PH_TOPBAR / 2 - 12, 24, PH_TXT);
     hit_act(0, top, 64, PH_TOPBAR, ph_back, 0, 0);
     x = 60;
+  }
+  if (back && text_width(t, 19, 800, -0.3f) > SB_W - x - PH_M) { /* a row's whole name: smaller, on two lines */
+    ph_name(t, x, top, SB_W - x - PH_M, PH_TOPBAR, 2, 16, 800, PH_TXT);
+    return;
   }
   text_draw(t, x, top + PH_TOPBAR / 2 - text_line_height(back ? 19 : 22) / 2.0f, back ? 19 : 22, 800, PH_TXT, -0.3f,
             SB_W - x - PH_M, ALIGN_LEFT);
@@ -5459,17 +5478,21 @@ static void draw_phone(void) {
     if (lc >= 0) { /* the language of the app: one tap from the root, its value read at a glance */
       char vb[160];
       const char *v = val_text(&langS[0], vb, sizeof vb);
-      float h = 56, vw = text_width(v, PH_TX_BODY + 1, 600, 0);
-      if (vw > W * 0.5f)
-        vw = W * 0.5f;
+      float vw = text_width(v, PH_TX_BODY + 1, 600, 0);
+      /* (no room for both on one line: large text, a narrow phone. The value goes under the name) */
+      int under = text_width(T("Language"), PH_TX_BODY + 2, 600, 0) + 12 + vw > W - 66;
+      float h = under ? 64 : 56;
       int pr = touch_pressed(NULL, ph_lang, 0, 0);
       if (pr)
         gfx_rrect(X0 - 8, y, W + 16, h, 10, WHITE_A(18));
       icon_draw(cats[lc].ic, X0, y + h / 2 - 12, 24, PH_TXT2);
-      text_draw(T("Language"), X0 + 40, y + h / 2 - text_line_height(PH_TX_BODY + 2) / 2.0f, PH_TX_BODY + 2, 600,
-                PH_TXT, 0, W - 60 - vw, ALIGN_LEFT);
-      text_draw(v, X0 + W - 26, y + h / 2 - text_line_height(PH_TX_BODY + 1) / 2.0f, PH_TX_BODY + 1, 600, SET_VALUE, 0,
-                vw + 2, ALIGN_RIGHT);
+      text_draw(T("Language"), X0 + 40, y + (under ? 11 : h / 2 - text_line_height(PH_TX_BODY + 2) / 2.0f),
+                PH_TX_BODY + 2, 600, PH_TXT, 0, W - 60, ALIGN_LEFT);
+      if (under)
+        text_draw(v, X0 + 40, y + 34, PH_TX_SMALL + 1, 600, SET_VALUE, 0, W - 60, ALIGN_LEFT);
+      else
+        text_draw(v, X0 + W - 26, y + h / 2 - text_line_height(PH_TX_BODY + 1) / 2.0f, PH_TX_BODY + 1, 600, SET_VALUE,
+                  0, vw + 2, ALIGN_RIGHT);
       ph_chevron(X0 + W - 14, y + h / 2 - 9);
       hit_act(X0 - 8, y, W + 16, h, ph_lang, 0, 0);
       y += h;
@@ -5480,17 +5503,18 @@ static void draw_phone(void) {
       const Cat *c = &cats[i];
       if (i == lc && c->n == 1)
         continue; /* only the language itself: the row above is all of it */
-      float h = c->ds && *c->ds ? 64 : 52;
+      float tx = X0 + 40, tw = W - 60 - (c->opts == supS && update_avail() ? 20 : 0);
+      int dl = c->ds && *c->ds ? ph_name_lines(T(c->ds), tw, 3, PH_TX_SMALL, 500) : 0;
+      float h = dl ? 48 + 16 * dl : 52;
       int pr = touch_pressed(NULL, ph_cat, i, 0);
       if (pr)
         gfx_rrect(X0 - 8, y, W + 16, h, 10, WHITE_A(18));
       if (c->ic)
         icon_draw(c->ic, X0, y + h / 2 - 12, 24, c->out ? RGB(0xff, 0x8a, 0x8a) : PH_TXT2);
-      float tx = X0 + 40, tw = W - 60 - (c->opts == supS && update_avail() ? 20 : 0);
       text_draw(T(c->lb), tx, y + (h > 52 ? 11 : h / 2 - text_line_height(PH_TX_BODY + 2) / 2.0f), PH_TX_BODY + 2, 600,
                 c->out ? RGB(0xff, 0x8a, 0x8a) : PH_TXT, 0, tw, ALIGN_LEFT);
       if (h > 52)
-        text_draw(T(c->ds), tx, y + 35, PH_TX_SMALL, 500, PH_TXT2, 0, tw, ALIGN_LEFT);
+        text_draw_wrapped(T(c->ds), tx, y + 35, tw, 3, PH_TX_SMALL, 500, PH_TXT2, 0, ALIGN_LEFT, 16);
       if (!c->out)
         ph_chevron(X0 + W - 14, y + h / 2 - 9);
       if (c->opts == supS)
@@ -5506,13 +5530,22 @@ static void draw_phone(void) {
       int sw = is_switch(o);
       char vb[160];
       const char *v = !sw && !o->action && (o->nopts || o->info) ? val_text(o, vb, sizeof vb) : NULL;
+      /* a value that leaves too little for the name, or has too little itself, goes under both */
+      const char *under = NULL;
+      float vw = v ? text_width(v, PH_TX_SMALL + 1, 600, 0) : 0;
+      if (vw > W * 0.4f || (v && text_width(lb, PH_TX_BODY + 1, 600, 0) + 20 + vw > W)) {
+        under = v;
+        v = NULL;
+      }
       float rw = sw  ? 60
                  : v ? (text_width(v, PH_TX_SMALL + 1, 600, 0) > W * 0.4f ? W * 0.4f
                                                                           : text_width(v, PH_TX_SMALL + 1, 600, 0)) +
                            12
                      : 0;
       int dl = ds ? text_wrap_count(ds, W - rw - 8, DS_MAX, PH_TX_SMALL, 400, 0) : 0;
-      float h = 22 + 20 + (dl ? 4 + dl * 17 : 0);
+      float nameY = (ph_name_lines(lb, W - rw - 8, 3, PH_TX_BODY + 1, 600) - 1) * PH_LB_LINE;
+      float h = 22 + 20 + nameY + (dl ? 4 + dl * 17 : 0);
+      h += under ? 22 : 0;
       if (h < 56)
         h = 56;
       if (y + h > top && y < bottom) {
@@ -5521,11 +5554,13 @@ static void draw_phone(void) {
           gfx_rrect(X0 - 8, y, W + 16, h, 10, WHITE_A(18));
         if (o->off)
           gfx_opacity_push(0.4f);
-        text_draw(lb, X0, y + 11, PH_TX_BODY + 1, 600, PH_TXT, 0, W - rw - 8, ALIGN_LEFT);
+        ph_name(lb, X0, y + 11, W - rw - 8, 0, 3, PH_TX_BODY + 1, 600, PH_TXT);
         if (dl)
-          text_draw_wrapped(ds, X0, y + 34, W - rw - 8, DS_MAX, PH_TX_SMALL, 400, PH_TXT2, 0, ALIGN_LEFT, 17);
+          text_draw_wrapped(ds, X0, y + 34 + nameY, W - rw - 8, DS_MAX, PH_TX_SMALL, 400, PH_TXT2, 0, ALIGN_LEFT, 17);
         if (sw)
           ph_switch(X0 + W - 48, y + h / 2, !strcmp(cur_val(o), "true"));
+        else if (under)
+          text_draw(under, X0, y + h - 31, PH_TX_SMALL + 1, 600, SET_VALUE, 0, W, ALIGN_LEFT);
         else if (v)
           text_draw(v, X0 + W, y + h / 2 - text_line_height(PH_TX_SMALL + 1) / 2.0f, PH_TX_SMALL + 1, 600, SET_VALUE, 0,
                     W * 0.4f, ALIGN_RIGHT);
@@ -5561,8 +5596,7 @@ static void draw_phone(void) {
                                   ? T1("Auto ({lang})", "lang", i18n_lang_name(i18n_tv_lang()))
                                   : i18n_lang_name(o->opts[j].v))
                            : T(o->opts[j].lb);
-      text_draw(lb, X0, y + h / 2 - text_line_height(PH_TX_BODY + 1) / 2.0f, PH_TX_BODY + 1, on ? 700 : 500,
-                on ? PH_TXT : PH_TXT2, 0, W - (ordMode && on ? 100 : 40), ALIGN_LEFT);
+      ph_name(lb, X0, y, W - (ordMode && on ? 100 : 40), h, 2, PH_TX_BODY + 1, on ? 700 : 500, on ? PH_TXT : PH_TXT2);
       hit_act(X0 - 8, y, W + 16, h, ph_pick, j, 0);
       if (ordMode && on) { /* lifted: the arrows move it */
         gfx_rrect(X0 - 8, y, W + 16, h, 10, WHITE_A(30));

@@ -528,12 +528,15 @@ static float hero_draw(Ph *p, float y) {
   phone_art(art, x, top, w, h, 14);
   gfx_rrect_v(x, top + h * 0.38f, w, h * 0.62f, 14, BLACK_A(0), BLACK_A(236)); /* (dark under the facts) */
   hit_add_hold(x, top, w, h, NULL, hero_tap, hero_hold, 0, 0);
-  /* the buttons: Play takes the width that My List (as wide as its label, no more) leaves */
+  /* the buttons: Play takes the width that My List (as wide as its label, no more) leaves; with no room for both names
+     (large text, a narrow phone) My List is its icon alone, so that Play keeps its name */
   float pad = 16, by = top + h - pad - 44, row = w - 2 * pad;
   const char *plabel = T("Play"), *llabel = T("My List");
-  float lw = text_width(llabel, PH_TX_BODY, 700, 0) + 20 + 6 + 32;
-  float lmax = fmaxf(row * 0.45f, row - 10 - phone_button_w(plabel)); /* (Play needs no more than its own label) */
-  if (lw > lmax)
+  float lw = text_width(llabel, PH_TX_BODY, 700, 0) + 20 + 6 + 32, lmax = row - 10 - phone_button_w(plabel);
+  if (phone_button_w(llabel) - 8 > lmax) { /* (8: the room around the name may be a little less) */
+    llabel = "";
+    lw = 48;
+  } else if (lw > lmax)
     lw = lmax;
   float pw = land ? 180 : row - 10 - lw;
   if (pw > row - 10 - lw)
@@ -778,14 +781,15 @@ static void retry_act(int a, int b) {
    the TV; returns the height taken */
 static float offline_draw(int why, int retrying, float y) {
   float tw = SB_W - 2 * PH_M - 16;
-  text_draw(T("No connection"), SB_W / 2, y, PH_TX_ROW + 5, 700, PH_TXT, 0, SB_W - 2 * PH_M, ALIGN_CENTER);
+  float y0 = y;
+  y += phone_say(T("No connection"), SB_W / 2, y, SB_W - 2 * PH_M, PH_TX_ROW + 5, 700);
   const char *why_s = retrying ? "" : board_offline_reason(why);
   int nl = text_draw_wrapped(why_s, SB_W / 2, y + 36, tw, 4, PH_TX_BODY, 400, PH_TXT2, 0, ALIGN_CENTER, 0);
   float by = y + 36 + (nl > 2 ? nl : 2) * text_line_height(PH_TX_BODY) + 16;
   const char *lbl = retrying ? T("Trying again…") : T("Try again");
   float w = fminf(SB_W - 32, text_width(lbl, PH_TX_ROW, 600, 0) + 72);
   phone_button(lbl, retrying ? NULL : "restart", (SB_W - w) / 2, by, w, 44, 1, retry_act, 0, 0);
-  return by + 44 + 24 - y;
+  return by + 44 + 24 - y0;
 }
 /* the window has another width (a tablet turned, a split screen moved): the big picture and the rows have other
    heights, and what was under the top bar stays there */
@@ -863,7 +867,7 @@ static void draw_page(void) {
     y = ey + offline_draw(why, retrying, ey);
   } else if (kind == 1 && board_disc_type() == 3 && board_ph_empty(kind)) {
     float ey = y0 + th + 120;
-    text_draw(T("No catalogues yet"), SB_W / 2, ey, PH_TX_ROW + 5, 700, PH_TXT, 0, SB_W - 2 * PH_M, ALIGN_CENTER);
+    ey += phone_say(T("No catalogues yet"), SB_W / 2, ey, SB_W - 2 * PH_M, PH_TX_ROW + 5, 700);
     const char *hid = board_catalogue_hidden();
     text_draw_wrapped(hid ? hid
                           : T("Addons you install in Stremio or Nuvio show their catalogues here. Collections you "
