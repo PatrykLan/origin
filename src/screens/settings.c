@@ -122,7 +122,7 @@ static const Opt OO[] = { { "true", "On" }, { "false", "Off" } };
 static int motion_reduced(void) { /* Appearance > Reduce motion (unset: the system's own setting) */
   return app_motion_reduced();
 }
-static const Opt SHOWO[] = { { "all", "All" }, { "mine", "My languages" } };
+static const Opt SHOWO[] = { { "all", "All languages" }, { "mine", "My languages" } };
 static const Opt ONLYO[] = { { "all", "Off" } }; /* Sources in these languages only: off, or the languages ticked */
 /* a desktop (#44): how far the player reads ahead, and the interface's size */
 static const Opt BUFA[] = { { "0", "Standard" }, { "300", "Up to 5 minutes" }, { "600", "Up to 10 minutes" } };
@@ -1677,7 +1677,7 @@ static void rank_name(char *b, size_t cap) { /* the language the rows speak of, 
   if (rank_orig())
     snprintf(b, cap, "%s", T("the original language"));
   else
-    snprintf(b, cap, "%s", val_text(&prefBase[PB_LANG], t, sizeof t));
+    snprintf(b, cap, "%s", i18n_lang_said(val_text(&prefBase[PB_LANG], t, sizeof t)));
 }
 static void rank_set(Setting *s, const char *lb, const char *ds) {
   snprintf(s->lb, sizeof s->lb, "%s", lb);
@@ -2684,6 +2684,24 @@ static void tabs_changed(const char *k) {
     board_anime_off();
 }
 /* A language choice and a late Auto locale both refresh text and rebuild the current Settings page. */
+/* The app's language was changed by hand. The sound and the subtitles keep theirs: the first start took them from the
+   device, so an English TV set to Spanish goes on in English. Told when both are still in one language that is not the
+   app's (Portuguese is one language here: sound has no code of Brazil's) */
+static int same_lang(const char *a, const char *b) {
+  char x[8];
+  const char *kin = subs_lang_fallback(subs_lang_canon(a, x, sizeof x));
+  return subs_lang_match(a, b) || (kin && subs_lang_match(kin, b));
+}
+static void media_langs_note(void) {
+  const char *audio = store_get("defaultAudioTrack", ""), *subs = store_get("subsLang", ""), *name;
+  char ui[8];
+  subs_lang_canon(i18n_lang(), ui, sizeof ui);
+  if (!*audio || strcmp(store_get("enableDefaultAudioTrack", "true"), "true") || !same_lang(audio, subs) ||
+      same_lang(audio, ui) || !(name = subs_lang_name(audio)))
+    return;
+  toast(T1("Sound and subtitles are still in {lang}: Settings \xe2\x80\xba Preferences", "lang", i18n_lang_said(name)),
+        7000, NULL);
+}
 void settings_reload_language(const char *lang) {
   i18n_init(plat_asset_dir(), lang);
   text_set_rtl(i18n_rtl());
@@ -2905,6 +2923,7 @@ static void set_val(Setting *o, const char *v, int dir) {
     if (strcmp(v, store_get("uiLang", "auto"))) {
       store_set("uiLang", v);
       settings_reload_language(v);
+      media_langs_note();
     }
     return;
   } /* the same place, in the new language */
