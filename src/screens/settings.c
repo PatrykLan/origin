@@ -109,7 +109,7 @@ typedef struct {
   const char *v, *lb;
 } Opt;
 typedef struct {
-  char k[160];
+  char k[328]; /* (an addon's switch: a prefix and OWN_KEY_MAX) */
   char lb[96], ds[320];
   const Opt *opts;
   int nopts;
@@ -622,20 +622,25 @@ static void set_act(Setting *s, const char *k, const char *lb, const char *ds) {
 }
 static void subs_provider_opts(void) {
   const cJSON *ad;
-  int n = 0;
+  int n = 0, wasSeen = 0;
   subProviderOpts[0] = (Opt){ "", "Automatic" };
   cJSON_ArrayForEach(ad, sb_addons_account()) {
     if (n >= ADDONS_MAX)
       break;
     if (!addon_serves_subs(ad, "movie", NULL) && !addon_serves_subs(ad, "series", NULL))
       continue;
-    sb_addon_key(ad, subProviderKeys[n], sizeof subProviderKeys[n]);
+    const char *was = store_get("subsProvider", "");
+    sb_addon_own_key(ad, subProviderKeys[n], sizeof subProviderKeys[n]);
+    if (*was && !wasSeen && sb_addon_is(ad, was)) { /* (the choice made before the addon was installed twice) */
+      snprintf(subProviderKeys[n], sizeof subProviderKeys[n], "%s", was);
+      wasSeen = 1;
+    }
     int same = 0;
     while (same < n && strcmp(subProviderKeys[same], subProviderKeys[n]))
       same++;
     if (same < n || !subProviderKeys[n][0])
       continue;
-    snprintf(subProviderNames[n], sizeof subProviderNames[n], "%s", addon_name(ad));
+    sb_addon_label(ad, subProviderNames[n], sizeof subProviderNames[n]);
     subProviderOpts[n + 1] = (Opt){ subProviderKeys[n], subProviderNames[n] };
     n++;
   }
@@ -645,18 +650,24 @@ static void subs_provider_opts(void) {
    offering channels there is nothing to choose */
 static void live_addon_opts(void) {
   static const cJSON *ads[ADDONS_MAX];
-  int n = sb_live_addons(ads, ADDONS_MAX), k = 0;
+  int n = sb_live_addons(ads, ADDONS_MAX), k = 0, wasAt = -1;
+  const char *was = store_get("liveAddon", "");
   if (n > ADDONS_MAX)
     n = ADDONS_MAX;
   liveOpts[0] = (Opt){ "", "All addons" };
+  for (int i = 0; *was && i < n; i++)
+    if (sb_live_addon_is(ads[i], was))
+      wasAt = i; /* (a choice made before the installations were told apart: the last one's channels show) */
   for (int i = 0; i < n; i++) {
     sb_live_addon_id(ads[i], liveIds[k], sizeof liveIds[k]);
+    if (i == wasAt)
+      snprintf(liveIds[k], sizeof liveIds[k], "%s", was);
     int same = 0;
     while (same < k && strcmp(liveIds[same], liveIds[k]))
       same++;
     if (same < k)
       continue;
-    snprintf(liveNames[k], sizeof liveNames[k], "%s", addon_name(ads[i]));
+    sb_addon_label(ads[i], liveNames[k], sizeof liveNames[k]);
     liveOpts[k + 1] = (Opt){ liveIds[k], liveNames[k] };
     k++;
   }
@@ -765,6 +776,8 @@ static void rows_opts(RowsPage *p) {
       return;
   }
   fr[0] = (Opt){ "", "All addons" };
+  char only[LIVE_ID_MAX];
+  snprintf(only, sizeof only, "%s", sb_home_addon(p->at));
   for (int i = 0; i < p->catN && na < HOME_ADDON_MAX; i++) {
     int k = 0;
     while (k < na && strcmp(id[k], p->cat[i].addonId))
@@ -785,9 +798,8 @@ static void rows_opts(RowsPage *p) {
     set_s(&p->s[p->n++], p->addon, "Catalogues from", "The rows of every addon, or only one addon's", fr, nf + 1, "");
   if (p->ordN > 1)
     set_s(&p->s[p->n++], p->order, "Order of the rows", p->orderSays, HMORE, 1, "");
-  const char *only = sb_home_addon(p->at);
   for (int i = 0; i < na; i++) {
-    if (*only && strcmp(only, id[i]) && strcmp(id[i], COLROWS_ADDON))
+    if (*only && !sb_home_addon_is(p->at, id[i]) && strcmp(id[i], COLROWS_ADDON))
       continue;
     Setting *s = &p->s[p->n++];
     char k[sizeof s->k];
@@ -973,11 +985,11 @@ static int addon_opts(void) {
       const char *nm = js_str(m, "name", "");
       if (!*nm || n >= MAX_ADDON_ROWS)
         continue;
-      char key[160], ak[150];
-      sb_addon_key(a, ak, sizeof ak);
-      snprintf(key, sizeof key, "adOn_%s", ak);
+      char key[sizeof addonS->k], lb[sizeof addonS->lb];
+      sb_addon_switch(a, key, sizeof key);
+      sb_addon_label(a, lb, sizeof lb);
       Setting *s = &addonS[n++];
-      set_s(s, key, nm, "", OO, 2, "true");
+      set_s(s, key, lb, "", OO, 2, sb_addon_on(a) ? "true" : "false");
       s->raw = 1;
       char ds[200] = "";
       const char *ver = js_str(m, "version", "");
@@ -2551,8 +2563,13 @@ static const char *cur_val(const Setting *o) {
   if (!strcmp(o->k, "homeFrom"))
     return sb_home_from() == HOME_FROM_ACCOUNT ? "account" : "here";
   const RowsPage *rp = rows_addon_row(o);
-  if (rp)
-    return sb_home_addon(rp->at);
+  if (rp) { /* (a choice made before an addon's installations were told apart is for all of them: the first one's) */
+    const char *saved = sb_home_addon(rp->at);
+    for (int i = 1; *saved && i < o->nopts; i++)
+      if (sb_home_addon_is(rp->at, o->opts[i].v))
+        return o->opts[i].v;
+    return saved;
+  }
   if (rows_order_row(o) || rows_ticks_row(o) || is_from_ticks(o) || is_svc_ticks(o))
     return "";
   if (!strcmp(o->k, "autoAddonOrder"))
@@ -3147,7 +3164,7 @@ static void set_val(Setting *o, const char *v, int dir) {
   } /* the same place, in the new language */
   const RowsPage *rp = !strcmp(o->k, "homeFrom") ? &rowsPg[ROWS_HOME] : rows_addon_row(o);
   if (rp) {
-    if (!strcmp(v, cur_val(o)))
+    if (!strcmp(v, rows_addon_row(o) ? sb_home_addon(rp->at) : cur_val(o)))
       return;
     if (!strcmp(o->k, "homeFrom"))
       sb_home_from_set(!strcmp(v, "account") ? HOME_FROM_ACCOUNT : HOME_FROM_HERE);
