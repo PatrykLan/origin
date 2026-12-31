@@ -2358,6 +2358,10 @@ void app_pointer_move(float x, float y) {
   PTR.y = y;
   if (ptr_tremor(NOW))
     return;
+#if SB_WINDOWED
+  if (mini_just_left())
+    return;
+#endif
   ptr_show();
 #if SB_WINDOWED
   lastIn = NOW; /* awake (the frame rate, the screensaver), but the card under it keeps opening: only a new element
