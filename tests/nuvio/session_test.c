@@ -124,6 +124,9 @@ unsigned lib_version(void) {
   return 1;
 }
 void lib_commit(void) {}
+double lib_change_ms(void) {
+  return 0;
+}
 int iptv_is_id(const char *id) {
   (void)id;
   return 0;
