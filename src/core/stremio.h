@@ -33,7 +33,7 @@ typedef struct {
 
 /* url: the first page as asked (also the cache's name); path: the address before the extra part, extra: what the
    first page is asked with (a required property's first option, or none), skip: the catalog takes "skip" (pages) */
-typedef struct {
+typedef struct CatalogDef {
   char title[96], type[16], url[ADDON_URL_MAX + 256], key[48], path[ADDON_URL_MAX], extra[200];
   int skip, noAnime;
   int video; /* a catalogue of videos or their channels (core/videos.h) */
@@ -152,6 +152,10 @@ int sb_item_notice(const Item *it, int alone);
 /* a search's catalog: never cached on disk; bg: on the previews' lane; returns the request's id */
 unsigned sb_search_catalog(const char *url, const char *type, int n, int bg,
                            void (*cb)(ItemList *list, int cached, void *ud), void *ud);
+struct ColSource; /* core/collections.h (not included: its Collection is a name of the Mac's own headers too) */
+/* a stremio:///discover link's catalogue, when it is one of an installed addon's: 1 with its first page's request, and
+   as a source of a phone's list page (NULL: not wanted) */
+int sb_link_catalogue(const char *url, CatalogDef *out, struct ColSource *src);
 /* the next page of a catalog that pages: everything from item `skip` on (never cached). list NULL: the request failed
    (it can be asked again); list->n 0: the end. more: the answer's hasMore (1 / 0), -1 when it did not say */
 void sb_catalog_page(const CatalogDef *def, int skip, void (*cb)(ItemList *list, int more, void *ud), void *ud);
