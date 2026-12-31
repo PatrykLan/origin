@@ -27,6 +27,7 @@
 #include "sbkeys.h"
 #include "cJSON.h"
 #include <SDL2/SDL.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1676,13 +1677,57 @@ static void on_meta_fill(cJSON *m, void *ud) {
     }
   }
 }
+/* When a title without a name may be asked about again: one that no addon knows would be asked of each of them at every
+   sync. Half an hour later, then after twice as long each time, up to a day; at once with other addons or in another
+   profile */
+#define NAMELESS 512
+#define NAME_AGAIN_S 1800
+#define NAME_AGAIN_MAX_S 86400
+static struct {
+  unsigned long long id; /* (the FNV-1a of the id, which an addon may make as long as it likes) */
+  double due, wait;
+} nameless[NAMELESS];
+static int nNameless, nextNameless, namesGen;
+void nv_names_again(void) {
+  nNameless = nextNameless = 0;
+}
+static int name_due(const char *id, double now) {
+  int i = 0;
+  unsigned long long h = 14695981039346656037ULL;
+  for (const char *p = id; *p; p++)
+    h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+  while (i < nNameless && nameless[i].id != h)
+    i++;
+  if (i < nNameless && now < nameless[i].due)
+    return 0;
+  if (i == nNameless) {
+    if (nNameless < NAMELESS)
+      nNameless++;
+    else { /* (full: the place of the one met longest ago) */
+      i = nextNameless;
+      nextNameless = (nextNameless + 1) % NAMELESS;
+    }
+    nameless[i].id = h;
+    nameless[i].wait = NAME_AGAIN_S / 2.0;
+  }
+  nameless[i].wait = fmin(nameless[i].wait * 2, NAME_AGAIN_MAX_S);
+  nameless[i].due = now + nameless[i].wait;
+  return 1;
+}
 static void fill_names(void) {
   int n = 0;
+  double now = SDL_GetTicks() / 1000.0;
+  if (player_open())
+    return; /* (the sync after the film asks) */
+  if (namesGen != syncGen) {
+    namesGen = syncGen;
+    nv_names_again();
+  }
   cJSON *it;
   cJSON_ArrayForEach(it, lib_all()) {
     if (n >= 40)
       break;
-    if (js_str(it, "name", "")[0])
+    if (js_str(it, "name", "")[0] || !name_due(js_str(it, "_id", ""), now))
       continue;
     sb_meta(js_str(it, "type", "movie"), js_str(it, "_id", ""), on_meta_fill, strdup(js_str(it, "_id", "")));
     n++;
