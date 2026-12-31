@@ -920,8 +920,7 @@ static void draw(void) {
   }
   int rtl = app_rtl();
   /* the box: QR half | divider | form half, centred */
-  float h2 = text_line_height(40), qrH = h2 + 10 + text_line_height(24) + 26 + 300 + 20 + text_line_height(46) +
-                                         (L.stat[0] ? 14 + text_line_height(24) : 0);
+  float h2 = text_line_height(40), qrH = h2 + 10 + text_line_height(24) + 26 + 300 + 20 + text_line_height(46);
 #if SB_PRECISE_POINTER_NAV
   qrH += 76;
 #endif
@@ -934,6 +933,8 @@ static void draw(void) {
     const int px[3] = { 40, 24, 24 }, wt[3] = { 700, 400, 400 };
     for (int i = 0; i < 3; i++) {
       float w = text_width(ls[i], px[i], wt[i], 0);
+      if (i == 2)
+        w = fminf(w, fW); /* (a reason is a sentence or two: it wraps, or its start would be off the screen) */
       if (w > qrW)
         qrW = w;
     }
@@ -945,6 +946,19 @@ static void draw(void) {
   const char *browser = T("Sign in with your browser");
   qrW = fmaxf(qrW, text_width(browser, 26, 600, 0) + 48);
 #endif
+  /* the address the code stands for, for a camera that does not read it: short ones only */
+  const char *at = strstr(L.link, "://");
+  char openAt[160] = "";
+  if (L.qrOk && at)
+    snprintf(openAt, sizeof openAt, "%s", T1("Or open {s}", "s", at + 3));
+  if (openAt[0] && text_width(openAt, 24, 400, 0) > fmaxf(qrW, 460))
+    openAt[0] = 0;
+  if (openAt[0]) {
+    qrW = fmaxf(qrW, text_width(openAt, 24, 400, 0));
+    qrH += 14 + text_line_height(24);
+  }
+  if (L.stat[0])
+    qrH += 14 + text_line_height(24) + 30 * (text_wrap_count(L.stat, qrW, 6, 24, 400, 0) - 1);
   float boxW = qrW + 90 + 1 + 90 + fW, boxH = qrH > fH ? qrH : fH, bx = rtl ? SB_W / 2 - fW - 90 : SB_W / 2 - qrW - 90, by = SB_H / 2 - boxH / 2;
   by -= L.osk.a.v * (osk_height() + 30) / 2; /* the keyboard below: the box moves up to share the screen */
   float doneK =
@@ -1013,6 +1027,10 @@ static void draw(void) {
     y += 300 + 20;
     text_draw(L.code, qcx + 4.5f, y, 46, 800, WHITE_A(255), 9, 0, ALIGN_CENTER);
     y += text_line_height(46) + 14;
+    if (openAt[0]) {
+      text_draw(openAt, qcx, y, 24, 400, WHITE_A(191), 0, qrW, ALIGN_CENTER);
+      y += text_line_height(24) + 14;
+    }
     text_draw_wrapped(L.stat, qcx, y, qrW, 6, 24, 400, WHITE_A(191), 0, ALIGN_CENTER, 30);
     gfx_offset_pop();
     gfx_opacity_pop();
@@ -1080,7 +1098,7 @@ static void draw(void) {
       y += bh + 16;
     }
     if (L.err[0])
-      text_draw_wrapped(L.err, rtl ? fx + fW : fx, y, fW, 4, 24, 400, RGB(0xff, 0x9a, 0x9a), 0,
+      text_draw_wrapped(L.err, rtl ? fx + fW : fx, y, fW, 6, 24, 400, RGB(0xff, 0x9a, 0x9a), 0,
                         rtl ? ALIGN_RIGHT : ALIGN_LEFT, 30);
     if (L.osk.a.v > 0.001f) {
       float kw = 10 * 76 + 9 * 8;
