@@ -2930,6 +2930,15 @@ int app_edit(int cmd) {
 #if SB_WINDOWED
 int app_text_held;
 #endif
+/* an Android TV's remote may have digits: one of them on a tab is no wish to search (Search itself takes them) */
+static int remote_digit(const char *utf8) {
+#ifdef __ANDROID__
+  return nkb_on() && utf8[0] >= '0' && utf8[0] <= '9';
+#else
+  (void)utf8;
+  return 0;
+#endif
+}
 void app_text(const char *utf8) {
   if (kids_active())
     return;
@@ -2939,13 +2948,17 @@ void app_text(const char *utf8) {
     player_desk_text(utf8);
     return;
   }
+#else
+  if (player_open() && !app_overlay && nkb_on())
+    return; /* a keyboard at a TV, over the film: not for the page under it */
 #endif
   if (app_overlay && app_overlay->text)
     app_overlay->text(utf8);
   else if (screens[SCR] && screens[SCR]->text)
     screens[SCR]->text(utf8);
   /* a keyboard typing on one of the tabs: Search opens with it (a letter or digit; Space stays play/pause) */
-  else if (!app_overlay && app_is_board(SCR) && !player_open() && app_splash_done && (unsigned char)utf8[0] > ' ') {
+  else if (!app_overlay && app_is_board(SCR) && !player_open() && app_splash_done && (unsigned char)utf8[0] > ' ' &&
+           !remote_digit(utf8)) {
     extern void search_start_typing(const char *utf8);
     app_key(K_GREEN, 1, 0);
     app_key(K_GREEN, 0, 0);
