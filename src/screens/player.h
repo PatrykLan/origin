@@ -26,6 +26,7 @@ void player_close(void);
 int player_waiting(void);
 int player_waiting_trailer(const char *id); /* waiting for that title's trailer, not for a film started since */
 int player_is(const char *id); /* that title's film is open (not on its way out) */
+int player_is_episode(const char *vid); /* and it is that episode of it (or the film itself) */
 /* "Play the best stream automatically": the title art and the wait line at once, Back cancels, the pick plays */
 void player_choose_best(const char *type, const char *id, const char *vid);
 void player_choose_restricted(const char *type, const char *id, const char *vid, const char *title); /* Kids mode */

@@ -1642,6 +1642,7 @@ void revpanel_show(const Item *it, int stackSeason, float fx, float fy, float fw
   layout();
   if (app_overlay != &panel)
     under = app_overlay;
+  panel.light = 1;
   app_overlay = &panel;
 }
 float revpanel_page_k(void) {
