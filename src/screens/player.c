@@ -36,6 +36,9 @@
 #include "core/upnext.h"
 #include "core/utf8fit.h"
 #include "core/video.h"
+#if SB_MATCH_RATE
+#include "platform/tvos/displayrate.h"
+#endif
 #if SB_PIP
 #include "platform/ios/pip_ios.h"
 #endif
@@ -9893,6 +9896,9 @@ void player_tick(float dt) {
   subs_pump(); /* subtitle files and lists, fetched on their own threads */
   if (P.open)
     video_pump();
+#if SB_MATCH_RATE
+  tv_rate_follow((float)video_fps()); /* (closed too: the TV goes back to its own rate a moment after the film) */
+#endif
   play_hold_tick();
   speed_tick();
 #if SB_PIP_APP
