@@ -11,6 +11,7 @@
 #include "core/postcredits.h"
 #include "core/subedge.h"
 #include "core/subpos.h"
+#include "core/namecut.h"
 #include "core/subsize.h"
 #include "core/volwheel.h"
 #ifndef SB_WEBOS
@@ -349,13 +350,17 @@ typedef struct {
   Stream *st;
   char u[SB_URL_MAX];
   float d, hh, ww, vw;
+  int rows; /* the lines of a subtitle's name, or of a note */
+  int below; /* a setting whose name and value do not fit side by side: the value is under the name */
+  int keep; /* the bytes of a numbered name shown before its number (name_cut); -1: not cut that way, 0: not measured */
   uint32_t sw;
   unsigned mlg; /* the i18n_gen() hh, ww and vw were measured at (a language or a Text size since: measured again) */
-} TItem; /* hh, ww, vw: measured on first draw (items are made fresh, zeroed) */
+} TItem; /* hh, ww, vw, below, keep: measured on first draw (items are made fresh, zeroed) */
 static void ti_meas(TItem *it) {
   if (it->mlg != i18n_gen()) {
     it->mlg = i18n_gen();
     it->hh = it->ww = it->vw = 0;
+    it->keep = 0;
   }
 }
 typedef struct {
@@ -12045,19 +12050,60 @@ static void draw_srcs(float ix, float top, float W) {
   for (int j = 0; j < na; j++)
     src_ask(ask[j]); /* (after the drawing: an answer can come at once and lay the list out again) */
 }
+/* whether a setting's name leaves no room for its value beside it. By the widest value it can take, not today's: the
+   row keeps its height while OK goes through them */
+static int val_below(const TItem *it) {
+  const char *u = it->u, *w = !strcmp(u, "pos") ? T("Default") : !strcmp(u, "size") || !strcmp(u, "op") ? "100%" : "";
+  return text_width(it->lb, 23, 700, 0) + fmaxf(text_width(it->vl, 22, 700, 0), text_width(w, 22, 700, 0)) >
+         232 - 2 * 18 - 14;
+}
+static float col_name_w(const char *s) {
+  return text_width(s, 24, 700, 0);
+}
+#define COL_NAME_W (232 - 18 - 14 - 36 - 4)
+#define COL_NOTE_W 224
+static int col_name_rows(const char *s) {
+  return text_width(s, 24, 700, 0) > COL_NAME_W && text_wrap_count(s, COL_NAME_W, 3, 24, 700, 0) == 2 ? 2 : 1;
+}
+/* a subtitle's name in its column, on two lines where that shows all of it; cut, it keeps its number (two of one
+   language would read the same) */
+static void col_name(TItem *it, float x, float y, float room) {
+  char t[sizeof it->lb + 8];
+  if (it->rows == 2) {
+    text_draw_wrapped(it->lb, x, y, COL_NAME_W, 2, 24, 700, WHITE_A(255), 0, ALIGN_LEFT, text_line_height(24));
+    return;
+  }
+  if (!it->keep) {
+    it->keep = name_cut(it->lb, room, col_name_w);
+    if (!it->keep)
+      it->keep = -1;
+  }
+  if (it->keep > 0)
+    name_cut_text(it->lb, it->keep, t, sizeof t);
+  text_draw(it->keep > 0 ? t : it->lb, x, y, 24, 700, WHITE_A(255), 0, room, ALIGN_LEFT);
+}
 static float col_item_h(TItem *it) {
   ti_meas(it);
+  if (it->tool && it->vl[0]) {
+    if (it->hh <= 0) {
+      it->below = val_below(it);
+      it->hh = it->below ? 24 + text_line_height(23) + 2 + text_line_height(22) : 30 + text_line_height(23);
+    }
+    return it->hh;
+  }
   if (it->tool && it->sub[0]) {
     if (it->hh <= 0)
       it->hh = 24 + text_line_height(23) + 2 +
                fmaxf(26, text_line_height(21)) * text_wrap_count(it->sub, 6 + 232 - 18 - 24, 2, 21, 600, 0);
     return it->hh;
   }
-  return it->k == 0   ? 24 + text_line_height(23)
-         : it->k == 1 ? 58
-         : it->tool   ? 30 + text_line_height(23)
-         : it->sub[0] ? 24 + text_line_height(24) + 2 + text_line_height(21)
-                      : 30 + text_line_height(24);
+  if (!it->tool && it->k != 1 && it->hh <= 0) {
+    it->rows = it->k == 0 ? text_wrap_count(it->lb, COL_NOTE_W, 2, 23, 400, 0) : col_name_rows(it->lb);
+    it->hh = it->k == 0   ? 24 + it->rows * text_line_height(23)
+             : it->sub[0] ? 24 + it->rows * text_line_height(24) + 2 + text_line_height(21)
+                          : 30 + it->rows * text_line_height(24);
+  }
+  return it->k == 1 ? 58 : it->tool ? 30 + text_line_height(23) : it->hh;
 }
 static void draw_tray(void) {
   int ak = P.tray.kind < 0 ? -P.tray.kind : P.tray.kind;
@@ -12321,7 +12367,8 @@ static void draw_tray(void) {
         int f = cur && i == fi && !P.tray.onBtn;
         float h = hh[i], yy = ys[i];
         if (it->k == 0) {
-          text_draw(it->lb, 14, yy + 12, 23, 400, WHITE_A(184), 0, 224, ALIGN_LEFT);
+          text_draw_wrapped(it->lb, 14, yy + 12, COL_NOTE_W, 2, 23, 400, WHITE_A(184), 0, ALIGN_LEFT,
+                            text_line_height(23));
           continue;
         }
         if (it->k == 1) {
@@ -12363,10 +12410,15 @@ static void draw_tray(void) {
           if (it->vw <= 0)
             it->vw = text_width(it->vl, 22, 700, 0);
           float vw = it->vw;
-          text_draw(it->vl, right, yy + h / 2 - text_line_height(22) / 2.0f + vy0 + 6 * (1 - va), 22, 700,
-                    col_alpha(ACC3, va), 0, 0, ALIGN_RIGHT);
-          /* (the size has 14 steps: its percentage says it, no dots) */
-          right -= vw + 10;
+          if (it->below)
+            text_draw(it->vl, tx, yy + 12 + text_line_height(23) + 2 + 6 * (1 - va), 22, 700, col_alpha(ACC3, va), 0,
+                      right - tx, ALIGN_LEFT);
+          else {
+            text_draw(it->vl, right, yy + h / 2 - text_line_height(22) / 2.0f + vy0 + 6 * (1 - va), 22, 700,
+                      col_alpha(ACC3, va), 0, 0, ALIGN_RIGHT);
+            /* (the size has 14 steps: its percentage says it, no dots) */
+            right -= vw + 10;
+          }
         }
         if (it->sw) {
           gfx_circle(right - 9, yy + h / 2, 9, it->sw);
@@ -12382,14 +12434,16 @@ static void draw_tray(void) {
         } /* Auto-sync: what it did, on up to two lines */
         else if (it->sub[0]) {
           float ly = yy + 12;
-          text_draw(it->lb, tx, ly, px, 700, WHITE_A(255), 0, right - tx - 4, ALIGN_LEFT);
-          text_draw(it->sub, tx, ly + text_line_height(px) + 2, 21, 600, WHITE_A(184), 0, 6 + 232 - 18 - tx,
+          col_name(it, tx, ly, right - tx - 4);
+          text_draw(it->sub, tx, ly + it->rows * text_line_height(px) + 2, 21, 600, WHITE_A(184), 0, 6 + 232 - 18 - tx,
                     ALIGN_LEFT);
         }
         /* an addon's subtitle: its addon under it */
+        else if (!it->tool)
+          col_name(it, tx, yy + h / 2 - it->rows * text_line_height(px) / 2.0f, right - tx - 4);
         else
-          text_draw(it->lb, tx, yy + h / 2 - text_line_height(px) / 2.0f, px, 700, WHITE_A(255), 0, right - tx - 4,
-                    ALIGN_LEFT);
+          text_draw(it->lb, tx, it->below ? yy + 12 : yy + h / 2 - text_line_height(px) / 2.0f, px, 700, WHITE_A(255),
+                    0, right - tx - (it->below ? 0 : 4), ALIGN_LEFT);
       }
       gfx_offset_pop();
       gfx_clip_pop();
