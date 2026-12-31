@@ -96,6 +96,11 @@ static void qr_failed(const char *why) {
   L.qrFails++;
   reveal();
 }
+/* no code came: a TV has its fields; a phone shows no code, and "Sign in with your browser" is what is missing there */
+static const char *no_code(void) {
+  return form_touch() ? L.svc ? T("Couldn’t reach Nuvio") : T("Couldn’t reach Stremio")
+                      : T("QR unavailable — use email");
+}
 static void on_create(int status, const unsigned char *body, size_t len, void *ud) {
   (void)len;
   (void)ud;
@@ -104,7 +109,7 @@ static void on_create(int status, const unsigned char *body, size_t len, void *u
   cJSON *j = status == 200 ? net_json(body) : NULL;
   const char *code = js_str(j, "code", NULL), *link = js_str(j, "link", NULL);
   if (!code || !*code) {
-    qr_failed(T("QR unavailable — use email"));
+    qr_failed(no_code());
     cJSON_Delete(j);
     return;
   }
@@ -124,7 +129,7 @@ static void on_nv_qr(int ok, const char *err, void *ud) {
   if (!L.svc)
     return;
   if (!ok) {
-    qr_failed(T(err && *err ? err : "QR unavailable \xe2\x80\x94 use email"));
+    qr_failed(err && *err ? T(err) : no_code());
     return;
   }
   snprintf(L.code, sizeof L.code, "%s", nv_qr_code());
@@ -274,7 +279,7 @@ static void on_nv_login(int ok, const char *err, void *ud) {
 static void on_login(int ok, const char *err, void *ud) {
   (void)ud;
   if (!ok) {
-    snprintf(L.err, sizeof L.err, "%s", err && *err ? err : T("Sign-in failed"));
+    snprintf(L.err, sizeof L.err, "%s", T(err && *err ? err : "Sign-in failed"));
     return;
   }
   L.err[0] = 0; /* sb_login stored the key and the user */
@@ -394,6 +399,8 @@ static int edit(int cmd) {
 int login_back_leaves(void) {
   return !L.done && !L.editing && !L.osk.open && !(L.adding && !L.loadingProfiles);
 }
+static void ph_field(int z, int b);
+static void ph_signin(int a, int b);
 static int key(int k) {
   if (L.done || L.asking)
     return 1;
@@ -402,6 +409,17 @@ static int key(int k) {
     SDL_StopTextInput();
     return 1;
   } /* a phone: Back puts the keyboard away */
+  if (form_touch() && L.editing && k == K_OK) { /* its Next opens the password, its Done signs in */
+    if (L.zone == 0)
+      ph_field(1, 0);
+    else if (L.email[0] && L.pass[0])
+      ph_signin(0, 0);
+    else {
+      L.editing = 0;
+      SDL_StopTextInput();
+    }
+    return 1;
+  }
   if (L.editing && nkb_on() && !L.osk.open) { /* the TV's system keyboard types; a key that gets here is Done, or the
                                                  keyboard is gone and this key is the app's again */
     nkb_close();
@@ -572,6 +590,8 @@ static void tick(float dt) {
         snprintf(L.pass, sizeof L.pass, "%s", b);
         if (!form_touch())
           L.zone = 2; /* Done: on to Sign in, as the drawn keyboard's Done goes */
+        else if (L.email[0] && L.pass[0])
+          ph_signin(0, 0); /* (a phone: it signs in, as the keyboard's Done does where the page has its own field) */
       }
       memset(b, 0, sizeof b);
     }
@@ -823,7 +843,9 @@ static void draw_phone(void) {
     touch_track(x, y - 4, sw, 56, ph_svc_track); /* a tap on either half, or a finger sliding across: 48 dp and more */
     y += 62;
   }
-  /* the browser */
+  /* the browser: as high with its button as while the code is asked for or when none came, so that the fields do not
+     move under a finger on its way to them */
+  const float brH = 88;
   if (L.qrOk) {
     int pr = touch_pressed(NULL, login_browser, 0, 0);
     gfx_rrect(x, y, W, 50, 12, pr ? WHITE_A(200) : WHITE_A(255));
@@ -831,25 +853,23 @@ static void draw_phone(void) {
     text_draw(bl, SB_W / 2, y + 25 - text_line_height(PH_TX_BODY + 1) / 2.0f, PH_TX_BODY + 1, 700, RGB(18, 18, 20), 0,
               W - 20, ALIGN_CENTER);
     hit_act(x, y, W, 50, login_browser, 0, 0);
-    y += 58;
     char c[96];
     snprintf(c, sizeof c, "%s %s", T("Code"), L.code);
-    text_draw(c, SB_W / 2, y, PH_TX_SMALL + 1, 600, PH_TXT2, 0.5f, W, ALIGN_CENTER);
-    y += 30;
+    text_draw(c, SB_W / 2, y + 58, PH_TX_SMALL + 1, 600, PH_TXT2, 0.5f, W, ALIGN_CENTER);
+    y += brH;
   } else {
+    float ty = y + 24;
     if (L.stat[0]) { /* (a reason can be long: the network's, in the language) */
-      int ln = text_draw_wrapped(L.stat, SB_W / 2, y + 14, W, 4, PH_TX_SMALL + 1, 600, PH_TXT2, 0, ALIGN_CENTER, 18);
-      if (L.svc && !L.qrOk) { /* Nuvio's code did not come: a tap on the reason asks again */
-        float rh = 44 + (ln > 1 ? (ln - 1) * 18 : 0);
-        hit_act(x, y, W, rh, ph_qr_retry, 0, 0);
-        text_draw(T("Tap to try again"), SB_W / 2, y + 14 + ln * 18 + 2, PH_TX_SMALL, 600, PH_TXT2, 0, W, ALIGN_CENTER);
-        y += 22;
+      int ln = text_draw_wrapped(L.stat, SB_W / 2, ty, W, 4, PH_TX_SMALL + 1, 600, PH_TXT2, 0, ALIGN_CENTER, 18);
+      ty += ln * 18;
+      if (L.svc) { /* Nuvio's code did not come: a tap on the reason asks again */
+        text_draw(T("Tap to try again"), SB_W / 2, ty + 2, PH_TX_SMALL, 600, PH_TXT2, 0, W, ALIGN_CENTER);
+        ty += 22;
+        hit_act(x, y, W, fmaxf(brH, ty + 12 - y), ph_qr_retry, 0, 0);
       }
-      y += 44 + (ln > 1 ? (ln - 1) * 18 : 0);
-    } else {
-      text_draw(T("Getting a sign-in code…"), SB_W / 2, y + 14, PH_TX_SMALL + 1, 600, PH_TXT2, 0, W, ALIGN_CENTER);
-      y += 44;
-    }
+    } else
+      text_draw(T("Getting a sign-in code…"), SB_W / 2, ty, PH_TX_SMALL + 1, 600, PH_TXT2, 0, W, ALIGN_CENTER);
+    y = fmaxf(y + brH, ty + 12);
   }
   gfx_rect(x, y + 10, W / 2 - 24, 1, WHITE_A(40));
   gfx_rect(x + W / 2 + 24, y + 10, W / 2 - 24, 1, WHITE_A(40));
