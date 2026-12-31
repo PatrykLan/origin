@@ -1282,6 +1282,8 @@ int main(int argc, char **argv) {
             continue;
         }
 #endif
+        if (form_touch() && app_touch_key(e.key.keysym.sym, e.key.keysym.mod, e.type == SDL_KEYDOWN))
+          continue; /* a keyboard joined to a tablet: it scrolls the page */
         if (e.type == SDL_KEYDOWN && profiles_pin_up() && !SDL_IsTextInputActive()) {
           /* a remote's number keys (a keyboard that types sends its digits as text) */
           SDL_Keycode ks = e.key.keysym.sym;
@@ -1408,10 +1410,8 @@ int main(int argc, char **argv) {
         else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT && mouseFinger) {
           mouseFinger = 0;
           touch_up(x, y);
-        } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_RIGHT) {
-          app_key(K_BACK, 1, 0);
-          app_key(K_BACK, 0, 0);
-        }
+        } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_RIGHT)
+          app_touch_menu(x, y); /* the card's menu, as a long press; not Back: a stray one would leave the page */
       } else if (script && (e.type == SDL_MOUSEMOTION || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP ||
                             e.type == SDL_MOUSEWHEEL)) {
       } /* a scripted run: the real mouse stays out */
@@ -1468,6 +1468,14 @@ int main(int argc, char **argv) {
         if (e.button.button == SDL_BUTTON_LEFT)
           app_pointer_button(e.type == SDL_MOUSEBUTTONDOWN, x, y);
       } else if (e.type == SDL_MOUSEWHEEL) {
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+        if (form_touch()) { /* a mouse or a trackpad joined to a tablet: the page under it scrolls */
+          float tx, ty;
+          to_layout(win, e.wheel.mouseX, e.wheel.mouseY, &tx, &ty);
+          if (app_touch_wheel(e.wheel.preciseX, e.wheel.preciseY, tx, ty, (SDL_GetModState() & KMOD_SHIFT) != 0))
+            continue;
+        }
+#endif
 #if SB_WINDOWED
         float wx = e.wheel.preciseX, wy = e.wheel.preciseY;
 #if !SB_WHEEL_SYSTEM_DIRECTION
