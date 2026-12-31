@@ -2782,6 +2782,15 @@ unsigned lib_version(void) {
 unsigned sb_meta_version(void) {
   return metaVer;
 }
+int sb_meta_newer(unsigned since, const char *type, const char **ids, int max) {
+  size_t tl = strlen(type);
+  int n = 0;
+  for (int i = 0; i < 40 && n < max; i++)
+    if (metaMem[i].meta && (int)(metaMem[i].rev - since) > 0 && !strncmp(metaMem[i].key, type, tl) &&
+        metaMem[i].key[tl] == '_')
+      ids[n++] = metaMem[i].key + tl + 1;
+  return n;
+}
 static void push_item(cJSON *it) {
   if (iptv_is_id(js_str(it, "_id", "")))
     return; /* a channel of the viewer's own playlist: kept on this device, never sent to an account */
@@ -3082,12 +3091,15 @@ int sb_video_unreleased(const cJSON *v) {
    Reading lists (the watched mapping and the search for the episode, see upnext.h) is done in steps of counted work
    against UP_WORK per build, whatever the number of titles; a title the budget runs out on keeps its cursors (up to
    eight titles, dropped when the library or that title's list changes) and carries on in the next build, asked for by
-   the same notice. A list older than six hours is asked for again (and read as it is meanwhile), once per half hour
-   per title at most. */
+   the same notice. The titles a build could not ask for wait in line (upWait): each answer is read as it comes and the
+   next one in the line is asked for, without a build of the row (a walk of the whole library) in between. What came
+   shows every UP_SHOW_MS meanwhile, and at once when the line is empty. A list older than six hours is asked for again
+   (and read as it is meanwhile), once per half hour per title at most. */
 #define UP_WORK 200000
 #define UP_ASKED 256
 #define UP_ASK_GAP 600
 #define UP_REFRESH_GAP 1800
+#define UP_SHOW_MS 300
 #define UP_SILENT_GAP 30 /* no addon answered (no network yet): then 60, 120 ... UP_ASK_GAP */
 static struct {
   char id[64], cur[80], next[80];
@@ -3106,11 +3118,24 @@ static long upWork; /* list reading left for this build, in the units of sb_next
 static int upBudget; /* asks left for this build */
 static int upGot, upMore; /* a list came in; a title was left waiting */
 static int upSync; /* the ask being made answered on the spot */
+static char upWait[UP_ASKED][64]; /* the titles the last build left waiting for their list, newest first */
+static int upWaitN, upWaitAt;
+static Uint32 upShownAt;
+static int next_episode(const cJSON *l, CwPick *pick);
 static void up_settle(void) {
-  if (upPending || !(upGot || upMore))
+  if (upPending ? !upGot || SDL_GetTicks() - upShownAt < UP_SHOW_MS : !(upGot || upMore))
     return;
   upGot = upMore = 0;
+  upShownAt = SDL_GetTicks();
   app_cw_stale();
+}
+static void up_read(const char *id) { /* the title's next episode is found (and kept), or its list asked for */
+  const cJSON *l = lib_get(id);
+  CwPick pick;
+  upBudget = 1;
+  upWork = UP_WORK;
+  if (l)
+    next_episode(l, &pick);
 }
 static time_t cwDue; /* when a countdown of the rows built last changes, its episode airs, or a list nobody answered is
                         asked for again; 0: none */
@@ -3127,12 +3152,17 @@ static void on_up_meta(cJSON *m, void *ud) {
     if (!cwDue || now + wait < cwDue)
       cwDue = now + wait; /* (the rows are built again then, which asks) */
   }
-  if (m && js_arr(m, "videos"))
+  int got = m && js_arr(m, "videos");
+  if (got)
     upGot = 1;
   if (upSync) {
     upBudget++;
     return;
   }
+  if (got)
+    up_read(upAsked[at].id);
+  while (upPending < 2 && upWaitAt < upWaitN)
+    up_read(upWait[upWaitAt++]);
   up_settle();
 }
 static void up_ask(const char *id, time_t gap) {
@@ -3152,6 +3182,8 @@ static void up_ask(const char *id, time_t gap) {
   }
   if (upBudget <= 0 || upPending >= 2) {
     upMore = 1;
+    if (upWaitN < UP_ASKED)
+      copy_str(upWait[upWaitN++], sizeof upWait[0], id);
     return;
   }
   if (strcmp(upAsked[at].id, id))
@@ -3280,6 +3312,7 @@ int lib_cw_items_k(ItemList *out, int kind) {
   int kept = 0;
   upBudget = 2;
   upWork = UP_WORK;
+  upWaitN = upWaitAt = 0;
   time_t now = time(NULL);
   for (int i = 0; i < n; i++) {
     if (picks[i].up && !next_episode(picks[i].item, &picks[i]))
@@ -3736,6 +3769,7 @@ typedef struct {
   unsigned stamp; /* the library item's _mtime, hashed: a change to that title (or another profile's copy) ends it */
   unsigned char on, caught;
   long long nextAir; /* the next episode's release (0: none known): past it, the kept answer no longer holds */
+  double at; /* app_now() when the list was read */
 } SKeep;
 static SKeep sKeep[2048];
 /* what the watched answer rests on, hashed: the item's _mtime and its watched marks (a Nuvio sync changes "nvEps"
@@ -3851,6 +3885,7 @@ static WMemo *lib_item_memo_at(const Item *it, const cJSON *node, int known) {
     kp->on = (unsigned char)on;
     kp->caught = (unsigned char)caught;
     kp->nextAir = nextAir;
+    kp->at = app_now();
   }
   w->lv = libVer;
   w->mv = metaVer;
@@ -3868,6 +3903,16 @@ int lib_node_watched(const cJSON *l, const Item *it, int *caught) {
   WMemo *w = lib_item_memo_at(it, l, 1);
   *caught = w->caught;
   return w->on;
+}
+int lib_series_known(const cJSON *l) {
+  const cJSON *s = js_obj(l, "state");
+  if (!s || (!js_str(s, "watched", "")[0] && !cJSON_GetArraySize(js_arr(s, "watchedEpisodes")) &&
+             !cJSON_GetArraySize(js_arr(s, "nvEps"))))
+    return 1; /* (lib_series_watched: no episode of it seen, whatever its list says) */
+  const char *id = js_str(l, "_id", "");
+  const SKeep *k = skeep_at(id);
+  return !strcmp(k->id, id) && k->stamp == lib_stamp(l) && (!k->nextAir || (long long)time(NULL) < k->nextAir) &&
+         app_now() - k->at < META_REFRESH_S;
 }
 int lib_item_caught_up(const Item *it) {
   return lib_item_memo(it)->caught;
