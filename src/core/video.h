@@ -12,6 +12,9 @@ int video_init(const char *appId);
 void video_load(const char *url); /* starts loading and playing */
 /* how far the next loads read ahead, in seconds (0: the player's standard); only a desktop's player takes it (#44) */
 void video_buffer_ahead(int secs);
+#if SB_MPV
+void video_has_end(int yes); /* what the next loads play is a film or an episode, not a stream that goes on */
+#endif
 #if SB_APPLE_MEM_WARNING
 /* the system is about to end the app: this film keeps less of itself in memory. now: what is read of it goes at once
    too, at the price of a short wait (of a paused one it always goes) */
